@@ -6,12 +6,16 @@
   A. 整張：<名字>_sheet.png —— 3 列（拔河、跳繩、開香檳）、4 列（前面加待機）或 6 列（再加勝利、失敗）
   B. 分開：<名字>_tug.png、<名字>_jump.png、<名字>_shake.png，可再加 _idle、_win、_lose
      （每張一列 8 格；AI 常常一次畫不好 24 格，分開生成比較穩）
-  C. 每格一張：picture/<名字>_frames/ 資料夾，檔名 <動作>_<1-8>.png
+  C. 每格一張：picture/<名字>_frames/ 資料夾（或 picture/<名字>_frames/frames/），檔名 <動作>_<1-8>.png
+     名字後面加 _bk 的資料夾（舊版備份）不會被讀到
      動作名稱：tug_of_war / tug、jump_rope / jump、champagne / shake，
      可省略：idle（待機）、win（勝利）、lose（失敗）、idle_front（正面待機）、win_front（正面勝利）、
      think_front（思考）、tap_front（點擊）、talk_front（說話）、sing_front（唱歌）
      這種通常已經是透明背景、每張畫布一樣大，會保留角色在畫布裡的位置（不重新置中），
      如果是放大過的像素畫（例如每 6×6 一格），會自動還原成原生像素，保持銳利。
+     側面動作要朝右（拔河時左隊面向中間）。原圖朝左的話，在資料夾裡放 config.json：
+       {"face": "left"}   → 轉檔時把側面動作（待機、拔河、跳繩、開香檳、勝利、失敗）左右翻轉
+     某幾格畫壞了可以先借別格用：{"replace": {"jump_rope_6": "jump_rope_4"}}
 優先順序：C → B → A。
 
 做的事：
@@ -24,6 +28,7 @@
 沒有待機：用開香檳第 1 格輕輕上下呼吸代替；沒有勝利／失敗：用待機代替；沒有正面：用側面代替。
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -291,6 +296,37 @@ def strip_rope(jump: list[np.ndarray], others: list[np.ndarray]) -> list[np.ndar
     return out
 
 
+def drop_fragments(a: np.ndarray, keep=0.2) -> np.ndarray:
+    """拿掉沒有連在身上的碎片（AI 生成時偶爾會多畫一塊）：比最大那塊的 20% 還小的分離區塊都刪掉。"""
+    m = a[..., 3] > 20
+    h, w = m.shape
+    label = np.zeros((h, w), np.int32)
+    sizes, n = [0], 0
+    for y in range(h):
+        for x in range(w):
+            if not m[y, x] or label[y, x]:
+                continue
+            n += 1
+            stack, cnt = [(y, x)], 0
+            label[y, x] = n
+            while stack:
+                cy, cx = stack.pop()
+                cnt += 1
+                for ny in (cy - 1, cy, cy + 1):
+                    for nx in (cx - 1, cx, cx + 1):
+                        if 0 <= ny < h and 0 <= nx < w and m[ny, nx] and not label[ny, nx]:
+                            label[ny, nx] = n
+                            stack.append((ny, nx))
+            sizes.append(cnt)
+    if n <= 1:
+        return a
+    big = max(sizes)
+    small = [i for i, c in enumerate(sizes) if i and c < big * keep]
+    a = a.copy()
+    a[np.isin(label, small), 3] = 0
+    return a
+
+
 def center_body(a: np.ndarray) -> np.ndarray:
     """每格以身體為中心左右對齊：原圖角色在畫布裡會左右飄，跳起來會撞到網站畫的繩子。"""
     w = a.shape[1]
@@ -306,7 +342,7 @@ def center_body(a: np.ndarray) -> np.ndarray:
     return a
 
 
-def build_from_frames(name: str, folder: Path) -> Path:
+def build_from_frames(name: str, folder: Path, cfg_dir: Path | None = None) -> Path:
     import re
     rows: dict[str, list[tuple[int, Path]]] = {}
     for f in folder.iterdir():
@@ -322,6 +358,24 @@ def build_from_frames(name: str, folder: Path) -> Path:
         if len(v) < COLS:
             raise SystemExit(f"{k} 只有 {len(v)} 格，需要 {COLS} 格。")
         print(f"  {k}: {len(v)} 格")
+    cfg = {}
+    for d in (cfg_dir, folder):
+        if d is not None and (d / "config.json").exists():
+            cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
+            break
+    # 畫壞的格子先借別格用（config.json 的 replace）
+    for dst, src in cfg.get("replace", {}).items():
+        dk, dn = dst.rsplit("_", 1)
+        sk, sn = src.rsplit("_", 1)
+        dk, sk = FRAME_ALIASES.get(dk, dk), FRAME_ALIASES.get(sk, sk)
+        if dk in frames and sk in frames:
+            frames[dk][int(dn) - 1] = frames[sk][int(sn) - 1].copy()
+            print(f"  {dst} 改用 {src}")
+    if cfg.get("face") == "left":                  # 原圖側面朝左 → 翻成朝右，跟其他角色一致
+        for k in SIDE_KEYS:
+            if k in frames:
+                frames[k] = [np.ascontiguousarray(a[:, ::-1]) for a in frames[k]]
+        print("  側面動作原圖朝左 → 已翻成朝右")
     all_frames = [a for v in frames.values() for a in v]
     if len({a.shape for a in all_frames}) != 1:
         raise SystemExit("每張圖的大小要一樣。")
@@ -334,9 +388,38 @@ def build_from_frames(name: str, folder: Path) -> Path:
         a = a[oy:, ox:]
         h, w = a.shape[0] // b, a.shape[1] // b
         return a[b // 2: h * b: b, b // 2: w * b: b]       # 取每個大格子的中心點
-    frames = {k: [native(a) for a in v] for k, v in frames.items()}
-    print(f"  原圖放大 {b} 倍 → 原生每格 {frames['tug'][0].shape[1]}×{frames['tug'][0].shape[0]}")
-    frames["jump"] = strip_rope(frames["jump"], [a for k, v in frames.items() if k != "jump" for a in v])
+    if b > 1:
+        frames = {k: [native(a) for a in v] for k, v in frames.items()}
+        print(f"  原圖放大 {b} 倍 → 原生每格 {frames['tug'][0].shape[1]}×{frames['tug'][0].shape[0]}")
+    else:
+        # 不是放大的像素格（高解析插畫風）：縮到每格高 HIRES_H，網站再用 2 倍密度顯示，大小跟其他角色一樣
+        h0, w0 = all_frames[0].shape[:2]
+        if h0 > HIRES_H:
+            size = (max(1, round(w0 * HIRES_H / h0)), HIRES_H)
+            def shrink(a):
+                im = Image.fromarray(a, "RGBA").convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA")
+                px = np.array(im)
+                px[..., 3] = np.where(px[..., 3] < 110, 0, 255)      # 邊緣不要半透明，不然會有一圈霧
+                return px
+            frames = {k: [shrink(a) for a in v] for k, v in frames.items()}
+        print(f"  不是像素格的圖（插畫風）→ 每格縮成 {frames['tug'][0].shape[1]}×{frames['tug'][0].shape[0]}")
+    if b > 1:   # 像素畫才檢查繩子；插畫風邊緣有很多獨特的淺色，會被誤當成繩子挖掉
+        frames["jump"] = strip_rope(frames["jump"], [a for k, v in frames.items() if k != "jump" for a in v])
+    else:
+        frames["jump"] = [center_body(drop_fragments(a)) for a in frames["jump"]]
+    # 開香檳：瓶子在身體哪一邊就是面向哪邊；AI 畫的有時跟拔河方向相反，統一成朝右（瓶子在右邊）
+    def bottle_side(a):
+        rgb = a[..., :3].astype(int)
+        green = (a[..., 3] > 20) & (rgb[..., 1] > rgb[..., 0] + 25) & (rgb[..., 1] > rgb[..., 2] + 10)
+        body = (a[..., 3] > 20) & (a[..., :3].max(-1) >= 50)
+        if green.sum() < 4 or not body.any():
+            return 0
+        return 1 if np.median(np.where(green)[1]) >= np.median(np.where(body)[1]) else -1
+    if sum(bottle_side(a) for a in frames["shake"]) < 0:
+        frames["shake"] = [np.ascontiguousarray(a[:, ::-1]) for a in frames["shake"]]
+        print("  開香檳：瓶子在左邊（朝左）→ 已翻成朝右")
+    # 開香檳也每格以身體置中：網站把角色放在兩瓶中間，身體偏一邊會看起來沒站好
+    frames["shake"] = [center_body(a) for a in frames["shake"]]
     # 只裁掉所有格子共同的上下空白，保留角色在畫布裡的相對位置（跳起來的高度不會不見）
     union = np.zeros(frames["tug"][0].shape[:2], bool)
     for v in frames.values():
@@ -345,15 +428,43 @@ def build_from_frames(name: str, folder: Path) -> Path:
     ys = np.where(union.any(1))[0]
     xs = np.where(union.any(0))[0]
     y0, y1 = max(0, ys[0] - 1), min(union.shape[0], ys[-1] + 2)
-    x0, x1 = max(0, xs[0] - 1), min(union.shape[1], xs[-1] + 2)
+    # 左右對稱裁切（以畫布中線為準）：置中過的格子裁完還是置中
+    cx = union.shape[1] // 2
+    half = max(cx - xs[0], xs[-1] + 1 - cx) + 1
+    x0, x1 = max(0, cx - half), min(union.shape[1], cx + half)
     fw, fh = x1 - x0, y1 - y0
     imgs = {k: [Image.fromarray(a[y0:y1, x0:x1].copy(), "RGBA") for a in v] for k, v in frames.items()}
     print(f"  輸出每格 {fw}×{fh}")
     return save_sheet(name, imgs, fw, fh, (0, 0, 0, -1, -1, -1, 0, 0))
 
 
+SIDE_KEYS = ("idle", "tug", "jump", "shake", "win", "lose")   # 側面動作（網站假設朝右）
+HIRES_H = 128          # 插畫風的圖縮到每格這麼高（＝像素角色 64 格的 2 倍密度）
+BASE_H = 63            # 像素角色一格的高度（網站上的 1 倍大小）
+
+
+def rope_fraction(tug: list[Image.Image], fh: int) -> float:
+    """拔河時繩子在格子裡的高度（0～1）。
+    只看身體中段（排除頭髮、腳、灰塵）；繩子會往一邊伸出去，在那一側的外圍找「像素最多的那一列」
+    （繩子是橫線，一列很多點；垂下來的繩尾、頭髮一列只有一兩點）。"""
+    ys_all = []
+    for im in tug:
+        m = np.array(im)[..., 3] > 20
+        m[: int(fh * 0.25)] = False
+        m[int(fh * 0.82):] = False
+        xs = np.where(m.any(0))[0]
+        if not len(xs):
+            continue
+        mid = float(np.median(np.where(m)[1]))
+        right = xs.max() - mid > mid - xs.min()
+        edge = int(xs.max() if right else xs.min())
+        lo, hi = (int(mid + (edge - mid) * 0.45), edge + 1) if right else (edge, int(mid - (mid - edge) * 0.45) + 1)
+        ys_all.append(float(np.argmax(m[:, lo:hi].sum(1))) / fh)
+    return round(float(np.median(ys_all)), 3) if ys_all else 0.7
+
+
 def save_sheet(name: str, rows: dict[str, list[Image.Image]], fw: int, fh: int, breathe) -> Path:
-    """組成 8 欄 × 6 列；缺的列用替代動作補上。"""
+    """組成 8 欄 × 12 列；缺的列用替代動作補上。另外寫一個 <名字>.json：顯示倍率、拔河繩子高度。"""
     if "idle" not in rows:                     # 沒有待機：開香檳第 1 格上下呼吸
         base = rows["shake"][0]
         rows["idle"] = []
@@ -374,12 +485,19 @@ def save_sheet(name: str, rows: dict[str, list[Image.Image]], fw: int, fh: int, 
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{name}.png"
     sheet.save(path, optimize=True)
+    # k：圖的密度是網站 1 倍大小的幾倍（插畫風 2 倍、像素角色 1 倍），網站顯示時會除回來
+    meta = {"k": max(1, round(fh / BASE_H)), "rope": rope_fraction(rows["tug"], fh)}
+    (OUT / f"{name}.json").write_text(json.dumps(meta), encoding="utf-8")
+    print(f"  顯示倍率 {meta['k']}、拔河繩子高度 {meta['rope']}")
     return path
 
 
 def build(name: str) -> Path:
     folder = SRC / f"{name}_frames"
     if folder.is_dir():
+        # 新版資料夾：圖放在 <名字>_frames/frames/，旁邊另有 sheets/（整張圖，用不到）
+        if (folder / "frames").is_dir():
+            return build_from_frames(name, folder / "frames", cfg_dir=folder)
         return build_from_frames(name, folder)
     rows = load_rows(name)
     missing = [k for k in ("tug", "jump", "shake") if k not in rows]

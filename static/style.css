@@ -567,6 +567,7 @@ tr.top2 td { color: var(--gold); }
   text-shadow: 0 0 30px rgba(247,201,72,.8), 0 6px 0 #7a5200; background: rgba(0,0,0,.45);
 }
 .pk-count[hidden] { display: none; }
+.pk-count { z-index: 10; }                                       /* 倒數數字永遠在最上面，角色不會擋到 */
 .pk-result {
   margin-top: 14px; padding: 14px; border-radius: 14px; text-align: center; font-weight: 900; font-size: 1.4rem;
   color: #3a2a00; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); animation: pop .4s cubic-bezier(.3,1.6,.6,1);
@@ -1099,17 +1100,16 @@ body.splash-open { overflow: hidden; }
 .jr.has-me .jr-rope { left: calc(50% - 64px); right: calc(50% - 64px); top: 44px; height: 150px; transform-origin: 50% 50%; }
 .jr.has-me .jr-floor { bottom: 28px; }
 .jr.has-me .my-sprite { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); margin: 0; z-index: 3; }
-/* 拔河＋自己的角色：角色手上的繩子（拔河圖第 44 列像素 × 2 倍）對齊畫面中間的繩子 */
+/* 拔河＋自己的角色：站在繩子上，繩子高度對齊見下面的 --rope */
 .rope-wrap.has-me { height: 180px; }
 .rope-wrap.has-me .rope { height: 6px; margin-top: -3px; }      /* 跟角色手上的繩子一樣粗，接起來像同一條 */
-.rope-wrap.has-me .my-sprite { position: absolute; top: calc(50% - 89px); margin: 0; transform: translateX(-50%);
+.rope-wrap.has-me .my-sprite { position: absolute; top: 50%; margin: 0; transform: translateX(-50%);
   z-index: 3; transition: left .15s linear; }
 /* 開香檳＋自己的角色：站在兩瓶中間、靠自己那瓶，臉朝自己的瓶子 */
 .champ.has-me { position: relative; }
 .champ.has-me .my-sprite { position: absolute; bottom: 26px; margin: 0; transform: translateX(-50%); z-index: 3; }
-.champ.has-me.me-A .my-sprite { left: 47%; }
-.champ.has-me.me-A .my-sprite .sprite { transform: scaleX(-1); }
-.champ.has-me.me-B .my-sprite { left: 53%; }
+.champ.has-me .my-sprite { left: 50%; }                         /* 兩瓶正中間 */
+.champ.has-me.me-A .my-sprite .sprite { transform: scaleX(-1); }  /* 紅隊（左瓶）：轉身面向左邊的瓶子 */
 /* 大螢幕：兩隊所有人的角色（跳繩、開香檳排在下面；拔河排在繩子上） */
 .crowd { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 2px; }
 .crowd-side { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; }
@@ -1124,8 +1124,10 @@ body .arena .lane.has-sprite { position: relative; padding-right: 74px; min-heig
 .lane .crowd-one.in-lane .sprite { transform: none; }          /* 正面動作不用翻 */
 .rope-wrap.has-crowd { height: 150px; }
 .rope-wrap.has-crowd .rope { height: 4px; margin-top: -2px; }   /* 跟角色手上的繩子一樣粗 */
-.rope-wrap .crowd-one.on-rope { position: absolute; top: calc(50% - 44.5px); transform: translateX(-50%); z-index: 3;
+.rope-wrap .crowd-one.on-rope { position: absolute; top: 50%; transform: translateX(-50%); z-index: 3;
   transition: left .15s linear; }
+/* 角色往上移，讓手上的繩子（--rope：繩子在格子裡的高度，轉檔時算好）剛好對齊畫面中間的繩子 */
+.rope-wrap .my-sprite .sprite, .rope-wrap .crowd-one.on-rope .sprite { margin-top: calc(var(--fh) * var(--s) * var(--rope, .706) * -1); }
 /* 跳一次：跳繩列 8 格（站 → 蹲 → 起跳 → 空中 → 落地 → 緩衝），播完回到第 1 格站好 */
 .sprite.hop { animation: sprite-hop var(--dur, .64s) steps(8, jump-none) forwards;   /* jump-none：8 段 = 8 格（含頭尾） */ }
 @keyframes sprite-hop { from { background-position-x: 0; } to { background-position-x: calc(var(--fw) * -7 * var(--s)); } }

@@ -231,6 +231,8 @@
     }
     if (prev && prev.phase === 'countdown' && m.phase !== 'countdown') buzz(0, 'go');
     if (!prev || prev.phase !== m.phase) { meIdle(m.phase); soloReveal(m); }
+    // 倒數 3、2、1 的時候先不出現角色（會擋住倒數數字），倒數完才出現
+    if (ME.on) ME.el.parentNode.style.visibility = m.phase === 'countdown' ? 'hidden' : '';
     crowdActs(m, !prev);
     if (!G[GAME]) return;
     label.textContent = G[GAME].label(m);

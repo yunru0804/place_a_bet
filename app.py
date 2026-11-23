@@ -108,10 +108,19 @@ def char_vars(name: str | None) -> str:
     uri = char_uri(name)
     if not uri:
         return ""
-    import struct
+    import json, struct
     with open(os.path.join(CHARS_DIR, f"{name}.png"), "rb") as f:
         w, h = struct.unpack(">II", f.read(24)[16:24])
-    return f"--sheet: url('{uri}'); --fw: {w / 8:g}px; --fh: {h / SPRITE_ROWS:g}px; --rows: {SPRITE_ROWS}"
+    # <名字>.json（tools/import_sheet.py 產生）：k = 圖的密度倍率（插畫風 2），rope = 拔河繩子在格子裡的高度
+    meta = {}
+    try:
+        with open(os.path.join(CHARS_DIR, f"{name}.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        pass
+    k = meta.get("k", 1) or 1
+    return (f"--sheet: url('{uri}'); --fw: {w / 8 / k:g}px; --fh: {h / SPRITE_ROWS / k:g}px; "
+            f"--rows: {SPRITE_ROWS}; --rope: {meta.get('rope', 0.706)}")
 
 
 templates.env.globals["char_names"] = char_names
