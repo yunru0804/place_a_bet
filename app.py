@@ -5,13 +5,14 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
 from markupsafe import Markup
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 import casino
 import db
+import shop
 from pk.hub import hub
 from pk.registry import GAME_INFO, NOBET_GAMES, PK_GAMES, SOLO_GAMES, TEAM_GAMES, client_js
 
@@ -71,52 +72,61 @@ ICONS = {k: _icon_uri(f) for k, f in {"apple": "apple-touch-icon.png", "favicon"
                                        "192": "icon-192.png", "512": "icon-512.png"}.items()}
 templates.env.globals["ICONS"] = ICONS
 
-# 像素角色：static/chars/<名字>.png（用 tools/import_sheet.py 從 AI 生成的圖轉出來），一樣內嵌成 data URI。
+# 像素角色：static/chars/<名字>.png（用 tools/import_party.py 從 AI 生成的圖轉出來）。
+# 一張約 0.7 MB，內嵌在每一頁會很慢也很吃 ngrok 流量，所以用 /char/<id>.png 給，瀏覽器抓一次就留著；
+# 網頁用 fetch 加 ngrok 的 header 抓（base.html），才不會被警告頁攔下。
 CHARS_DIR = os.path.join(BASE_DIR, "static", "chars")
-_chars_cache: dict[str, tuple[float, str]] = {}
+SPRITE_ROWS = 12
 
 
 def char_names() -> list[str]:
     if not os.path.isdir(CHARS_DIR):
         return []
-    return sorted(f[:-4] for f in os.listdir(CHARS_DIR) if f.endswith(".png"))
+    return sorted((f[:-4] for f in os.listdir(CHARS_DIR) if f.endswith(".png")), key=str.lower)
 
 
-def char_uri(name: str | None) -> str | None:
-    if not name:
+def char_id(name: str | None) -> str | None:
+    """角色圖的網址代號；換了圖（修改時間變）代號就變，瀏覽器會重抓。沒有這個角色回傳 None。"""
+    if not name or name not in char_names():
         return None
-    path = os.path.join(CHARS_DIR, f"{name}.png")
-    if os.path.dirname(os.path.abspath(path)) != CHARS_DIR or not os.path.isfile(path):
-        return None
-    mtime = os.path.getmtime(path)
-    hit = _chars_cache.get(name)
-    if not hit or hit[0] != mtime:
-        import base64
-        with open(path, "rb") as f:
-            hit = (mtime, "data:image/png;base64," + base64.b64encode(f.read()).decode())
-        _chars_cache[name] = hit
-    return hit[1]
+    import hashlib
+    mtime = os.path.getmtime(os.path.join(CHARS_DIR, f"{name}.png"))
+    return hashlib.md5(f"{name}|{mtime}".encode()).hexdigest()[:12]
 
 
-SPRITE_ROWS = 8
+@app.get("/char/{cid}.png")
+def char_png(cid: str):
+    name = next((n for n in char_names() if char_id(n) == cid), None)
+    if name is None:
+        return Response(status_code=404)
+    return FileResponse(os.path.join(CHARS_DIR, f"{name}.png"), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 def char_vars(name: str | None) -> str:
     """給 .sprite 用的 CSS 變數：圖、每格寬高（圖是 8 欄 × SPRITE_ROWS 列，從 PNG 檔頭讀尺寸）。
-    列的順序：0 待機、1 拔河、2 跳繩、3 開香檳、4 勝利、5 失敗、6 正面待機、7 正面勝利
-    （tools/import_sheet.py 的 ROW_KEYS）。"""
-    uri = char_uri(name)
-    if not uri:
+    列的順序：0 待機、1 拔河、2 跳繩、3 開香檳、4 勝利、5 失敗、6 正面待機、7 正面勝利、
+    8 思考、9 點擊、10 說話、11 唱歌（tools/import_sheet.py 的 ROW_KEYS）。"""
+    cid = char_id(name)
+    if not cid:
         return ""
-    import struct
+    import json, struct
     with open(os.path.join(CHARS_DIR, f"{name}.png"), "rb") as f:
         w, h = struct.unpack(">II", f.read(24)[16:24])
-    return f"--sheet: url('{uri}'); --fw: {w / 8:g}px; --fh: {h / SPRITE_ROWS:g}px; --rows: {SPRITE_ROWS}"
+    # <名字>.json（轉檔時產生）：k = 圖的密度倍率，rope = 拔河繩子在格子裡的高度
+    meta = {}
+    try:
+        with open(os.path.join(CHARS_DIR, f"{name}.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        pass
+    k = meta.get("k", 1) or 1
+    return (f"--sheet: var(--ch-{cid}); --fw: {w / 8 / k:g}px; --fh: {h / SPRITE_ROWS / k:g}px; "
+            f"--rows: {SPRITE_ROWS}; --rope: {meta.get('rope', 0.706)}")
 
 
 templates.env.globals["char_names"] = char_names
 templates.env.globals["char_vars"] = char_vars
-templates.env.globals["char_uri"] = char_uri
 
 
 def _manifest(name: str, short: str, start: str) -> JSONResponse:
@@ -187,10 +197,12 @@ def player_page(request: Request, token: str):
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
         pk = _pk_ctx(conn, rnd, user["id"])
+        shop_entry = shop.entry(conn, user["id"])
     available = user["balance"] + (bet["amount"] if bet else 0)
     return templates.TemplateResponse(request, "player.html", {
         **pk,
         "user": user, "round": rnd, "bet": bet, "history": history, "epoch": epoch, "adj": adj,
+        "shop": shop_entry,
         "max_bet": available if db.MAX_BET is None else min(db.MAX_BET, available), "min_bet": db.MIN_BET,
         # 剩不到最低注額就等於出局
         "eliminated": user["balance"] < db.MIN_BET and user["pending"] == 0,
@@ -199,39 +211,27 @@ def player_page(request: Request, token: str):
 
 
 def _pk_ctx(conn, rnd, user_id: int | None) -> dict:
-    """PK 盤需要的資料：投票候選人、我投給誰、兩位選手、我是哪一邊。"""
+    """PK 盤需要的資料：兩位選手、我是哪一邊。"""
     if rnd is None or rnd["kind"] != "pk":
-        return {"candidates": [], "my_vote": None, "pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
+        return {"pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
     if rnd["game"] in SOLO_GAMES:      # 全員賽：每個玩家都參加
-        return {"candidates": [], "my_vote": None, "is_team": False, "is_solo": True,
+        return {"is_team": False, "is_solo": True,
                 "pk_a": None, "pk_b": None, "my_side": db.my_side(conn, rnd, user_id)}
     if rnd["game"] in TEAM_GAMES:      # 團體賽：A / B 是隊伍
         return {
-            "candidates": [], "my_vote": None, "is_team": True,
+            "is_team": True,
             "pk_a": {"name": db.TEAMS[rnd["team_a"]], "team": rnd["team_a"]},
             "pk_b": {"name": db.TEAMS[rnd["team_b"]], "team": rnd["team_b"]},
             "my_side": db.my_side(conn, rnd, user_id),
         }
-    my_vote = db.get_vote(conn, rnd["id"], user_id) if user_id else None
+    if rnd["status"] == "voting":      # 抽籤中：結果由大螢幕公布，開放下注後手機才看得到
+        return {"pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
     return {
-        "candidates": [u for u in db.users(conn) if u["id"] != user_id] if rnd["status"] == "voting" else [],
-        "my_vote": my_vote["candidate_id"] if my_vote else None,
         "pk_a": db.get_user(conn, rnd["player_a"]) if rnd["player_a"] else None,
         "pk_b": db.get_user(conn, rnd["player_b"]) if rnd["player_b"] else None,
         "my_side": db.my_side(conn, rnd, user_id),
         "is_team": False,
     }
-
-
-@app.post("/p/{token}/vote")
-def player_vote(token: str, candidate: int = Form(...)):
-    with db.read() as conn:
-        user = _player(conn, token)
-    try:
-        msg = db.cast_vote(user["id"], candidate)
-    except db.BetError as e:
-        return redirect(f"/p/{token}", str(e), error=True)
-    return redirect(f"/p/{token}", msg)
 
 
 @app.post("/p/{token}/bet")
@@ -275,7 +275,9 @@ def player_state(token: str):
         rnd = db.active_round(conn)
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
-    return JSONResponse({"round": rnd["id"] if rnd else None,
+        mall = shop.entry(conn, user["id"])
+    return JSONResponse({"shop": mall["key"], "my_pick": mall["turn"],
+                         "round": rnd["id"] if rnd else None,
                          "status": rnd["status"] if rnd else None,
                          "epoch": epoch, "adj": adj, "team": user["team"]})
 
@@ -344,6 +346,69 @@ async def casino_hilo_cashout(request: Request, token: str):
 
 # ======================= 管理員 =======================
 
+# ======================= 商場（交換禮物的線索與抽獎券） =======================
+
+@app.get("/p/{token}/shop", response_class=HTMLResponse)
+def shop_page(request: Request, token: str):
+    with db.read() as conn:
+        user = _player(conn, token)
+        uid = user["id"]
+        rnd = db.active_round(conn)
+        ctx = {"user": user, "gift": shop.my_gift(conn, uid), "editable": shop.gift_editable(conn, uid),
+               "open": shop.is_open(conn), "sells": shop.sells(conn), "prices": shop.prices(conn),
+               "tickets": shop.tickets(conn, uid), "gifts": shop.gifts_for(conn, uid),
+               "c": shop.ceremony(conn, viewer=uid), "version": shop.version(conn, uid),
+               "clue_max": shop.CLUE_MAX_LEN, "qty_max": shop.MAX_TICKETS_PER_BUY,
+               "round_status": rnd["status"] if rnd else None}
+    ctx.update(msg=request.query_params.get("msg"), err=request.query_params.get("err"),
+               fresh=request.query_params.get("fresh"))
+    return templates.TemplateResponse(request, "shop.html", ctx)
+
+
+@app.get("/p/{token}/shop/state")
+def shop_state(token: str):
+    with db.read() as conn:
+        user = _player(conn, token)
+        rnd = db.active_round(conn)
+        return JSONResponse({"v": shop.version(conn, user["id"]), "turn": shop.entry(conn, user["id"])["turn"], "balance": user["balance"],
+                             "round": rnd["status"] if rnd else None})
+
+
+def _shop_action(token: str, fn, *args, query: str = ""):
+    with db.read() as conn:
+        user = _player(conn, token)
+    url = f"/p/{token}/shop"
+    try:
+        return redirect(url + query, fn(user["id"], *args))
+    except db.BetError as e:
+        return redirect(url, str(e), error=True)
+
+
+@app.post("/p/{token}/shop/gift")
+def shop_save_gift(token: str, clue1: str = Form(""), clue2: str = Form(""), clue3: str = Form("")):
+    return _shop_action(token, shop.save_gift, [clue1, clue2, clue3])
+
+
+@app.post("/p/{token}/shop/ticket")
+def shop_buy_ticket(token: str, qty: int = Form(...), cost: int = Form(...)):
+    return _shop_action(token, shop.buy_ticket, qty, cost)
+
+
+@app.post("/p/{token}/shop/clue")
+def shop_buy_clue(token: str, no: int = Form(...), level: int = Form(...), cost: int = Form(...)):
+    return _shop_action(token, shop.buy_clue, no, level, cost, query=f"?fresh={no}-{level}")
+
+
+@app.post("/p/{token}/shop/pick")
+def shop_pick(token: str, no: int = Form(...)):
+    return _shop_action(token, shop.pick_gift, no)
+
+
+@app.post("/p/{token}/shop/swap")
+def shop_swap(token: str, pos: int = Form(...)):
+    return _shop_action(token, shop.swap_gift, pos)
+
+
 def _is_admin(request: Request) -> bool:
     return request.session.get("admin") is True
 
@@ -395,6 +460,8 @@ def admin_page(request: Request):
         }
         ctx.update(_live_ctx(conn, rnd))
         ctx.update(_pk_ctx(conn, rnd, None))
+        ctx["draw"] = db.pk_draw(conn, rnd)
+        ctx["drawn"] = [db.get_user(conn, rnd[k]) for k in ("player_a", "player_b")] if ctx["draw"] and ctx["draw"]["done"] else []
     return templates.TemplateResponse(request, "admin.html", ctx)
 
 
@@ -406,18 +473,60 @@ def admin_screen(request: Request):
     with db.read() as conn:
         rnd = db.active_round(conn)
         ctx = {"round": rnd, "board": db.leaderboard(conn), "min_bet": db.MIN_BET,
-               "data_url": "/admin/leaderboard/data", "epoch": db.get_epoch(conn)}
+               "data_url": "/admin/leaderboard/data", "epoch": db.get_epoch(conn),
+               **_ceremony_ctx(conn)}
         ctx.update(_live_ctx(conn, rnd))
         ctx.update(_pk_ctx(conn, rnd, None))
+        ctx["wheel"] = [{"id": u["id"], "name": u["name"], "team": u["team"], "vars": char_vars(u["avatar"])}
+                        for u in db.users(conn)] if rnd and rnd["status"] == "voting" else []
         ctx["crowd"] = []
+        def add(u, side, always=False):
+            if u and (always or char_id(u["avatar"])):
+                ctx["crowd"].append({"uid": u["id"], "side": side, "name": u["name"], "vars": char_vars(u["avatar"])})
         if rnd and rnd["kind"] == "pk" and rnd["game"] in TEAM_GAMES:   # 團體賽：兩隊有角色的人都上大螢幕
             for side, team in (("A", rnd["team_a"]), ("B", rnd["team_b"])):
                 for m in db.team_members(conn, team):
-                    u = db.get_user(conn, m["id"])
-                    if u["avatar"] and char_uri(u["avatar"]):
-                        ctx["crowd"].append({"uid": u["id"], "side": side, "name": u["name"],
-                                             "vars": char_vars(u["avatar"])})
+                    add(db.get_user(conn, m["id"]), side)
+        elif rnd and rnd["kind"] == "pk" and rnd["game"] in SOLO_GAMES:   # 全員賽：每個人都上，沒設角色的用灰色小人
+            for u in db.users(conn):
+                add(db.get_user(conn, u["id"]), "S", always=True)
+        elif rnd and rnd["kind"] == "pk" and rnd["game"] not in SOLO_GAMES:   # PK：兩位選手
+            add(ctx.get("pk_a"), "A")
+            add(ctx.get("pk_b"), "B")
     return templates.TemplateResponse(request, "screen.html", ctx)
+
+
+def _ceremony_ctx(conn) -> dict:
+    """大螢幕的抽獎／選禮物畫面。大螢幕本身就是公布的地方，所以拿得到已公布的最新結果。"""
+    c = shop.ceremony(conn, spoiler=True)
+    people = {u["id"]: {"id": u["id"], "name": u["name"], "team": u["team"], "vars": char_vars(u["avatar"])}
+              for u in db.users(conn) if shop.my_gift(conn, u["id"])}
+    hand = None            # 交禮物的畫面：誰把幾號交給誰；交換時另外帶最後一位回送的禮物
+    last = c["picks"][-1] if c["picks"] else None
+    if c["stage"] == "draw" and last and last["open"]:
+        giver, back = last["gift_id"], None
+        if last["swap_with"]:
+            t = c["picks"][last["swap_with"] - 1]
+            giver, back = t["user_id"], t["no"]
+        hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back,
+                "owner": last["owner"]}
+    return {"c": c, "in_ceremony": c["stage"] in shop.CEREMONY, "shop_open": shop.is_open(conn), "hand": hand,
+            "people": list(people.values()), "gift_nos": [g["no"] for g in shop.gifts_for(conn, 0)],
+            "ceremony_v": "|".join(map(str, (c["stage"], "shown" if hand else c["phase"], len(c["picks"]), c["total"],
+                                              db.get_epoch(conn))))}
+
+
+@app.get("/admin/screen/ceremony")
+def admin_screen_ceremony(request: Request):
+    """儀式進行中大螢幕每秒問一次。spin = 剛抽出、動畫要播的那一位。"""
+    _require_admin(request)
+    with db.read() as conn:
+        ctx = _ceremony_ctx(conn)
+    spin, picks = None, ctx["c"]["picks"]
+    if ctx["c"]["phase"] == "spin":
+        spin = {"pos": picks[-1]["pos"], "uid": picks[-1]["user_id"], "gone": [p["user_id"] for p in picks[:-1]]}
+    return JSONResponse({"v": ctx["ceremony_v"], "spin": spin,
+                         "html": templates.get_template("_ceremony.html").render(ctx)})
 
 
 @app.get("/admin/screen/state")
@@ -426,25 +535,49 @@ def admin_screen_state(request: Request):
     with db.read() as conn:
         rnd = db.active_round(conn)
         epoch = db.get_epoch(conn)
-    return JSONResponse({"round": rnd["id"] if rnd else None,
+        mall = [shop.stage(conn) in shop.CEREMONY, shop.is_open(conn)]
+    return JSONResponse({"round": rnd["id"] if rnd else None, "ceremony": mall[0], "shop_open": mall[1],
                          "status": rnd["status"] if rnd else None, "epoch": epoch})
+
+
+@app.get("/admin/screen/draw")
+def admin_screen_draw(request: Request):
+    """PK 抽籤中：大螢幕常常問，抽了就轉輪盤。"""
+    _require_admin(request)
+    with db.read() as conn:
+        rnd = db.active_round(conn)
+        d = db.pk_draw(conn, rnd)
+        out = {"n": d["n"], "age": d["age"], "a": rnd["player_a"], "b": rnd["player_b"]} if d else {"n": None}
+    return JSONResponse(out)
+
+
+def _opt_teams(conn, rnd) -> dict:
+    """每個選項對應的隊伍（顯示顏色用，不再顯示 A／B）：
+    團體賽用兩隊；PK 用兩位選手自己的隊。"""
+    out = {"A": None, "B": None}
+    if rnd is None:
+        return out
+    if rnd["team_a"]:
+        return {"A": rnd["team_a"], "B": rnd["team_b"]}
+    for side in "AB":
+        pid = rnd[f"player_{side.lower()}"]
+        u = db.get_user(conn, pid) if pid else None
+        out[side] = u["team"] if u else None
+    return out
 
 
 def _live_ctx(conn, rnd):
     if rnd is None:
-        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0, "tally": []}
-    if rnd["status"] == "voting":
-        tally = db.vote_tally(conn, rnd["id"])
-        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0, "tally": tally,
-                "voted": sum(1 for t in tally if t["voted"])}
+        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0,
+                "opt_team": _opt_teams(conn, rnd)}
     bets = db.round_bets(conn, rnd["id"])
     return {
-        "tally": [],
         "bets": bets,
         "total_a": sum(b["amount"] for b in bets if b["choice"] == "A"),
         "total_b": sum(b["amount"] for b in bets if b["choice"] == "B"),
         "count_a": sum(1 for b in bets if b["choice"] == "A"),
         "count_b": sum(1 for b in bets if b["choice"] == "B"),
+        "opt_team": _opt_teams(conn, rnd),
     }
 
 
@@ -517,23 +650,22 @@ def _admin_action(request: Request, fn, *args, ok: str):
 
 
 @app.post("/admin/rounds")
-def admin_create_round(request: Request, title: str = Form(""), kind: str = Form("normal"),
-                       option_a: str = Form(""), option_b: str = Form(""), game: str = Form(""),
+def admin_create_round(request: Request, kind: str = Form("pk"), game: str = Form(""),
                        team_a: str = Form(""), team_b: str = Form(""), setting: str = Form("")):
-    ok = {"pk": "PK 盤已開始投票。", "team": "團體賽已建立，準備好就按「開始」。",
-          "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已開盤。")
-    return _admin_action(request, db.create_round, title, option_a, option_b, kind,
+    ok = {"pk": "PK 盤已建立，按「抽籤」抽出兩位選手。", "team": "團體賽已建立，準備好就按「開始」。",
+          "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已建立。")
+    return _admin_action(request, db.create_round, kind,
                          game or None, team_a or None, team_b or None, setting.strip() or None, ok=ok)
 
 
-@app.post("/admin/rounds/{round_id}/close-vote")
-def admin_close_vote(request: Request, round_id: int):
-    _require_admin(request)
-    try:
-        a, b = db.close_voting(round_id)
-    except db.BetError as e:
-        return redirect("/admin", str(e), error=True)
-    return redirect("/admin", f"PK 人選：A {a} vs B {b}，開放下注！")
+@app.post("/admin/rounds/{round_id}/draw")
+def admin_draw_pk(request: Request, round_id: int):
+    return _admin_action(request, db.draw_pk, round_id, ok="開始抽籤，看大螢幕！")
+
+
+@app.post("/admin/rounds/{round_id}/open-bets")
+def admin_open_pk(request: Request, round_id: int):
+    return _admin_action(request, db.open_pk, round_id, ok="開放下注！")
 
 
 @app.post("/admin/rounds/{round_id}/start")
@@ -615,7 +747,9 @@ async def pk_voice(request: Request):
     err = await g.submit(user["id"], role, wav, body.get("feats"))
     if err:
         return JSONResponse({"error": err}, status_code=400)
-    return JSONResponse({"ok": True})
+    # 模仿：馬上告訴本人相似度（別人要到排行榜才看得到）
+    score = g.imits.get(user["id"], {}).get("score") if role == "imitate" else None
+    return JSONResponse({"ok": True, "score": score})
 
 
 @app.get("/pk/clip/{round_id}/{clip_id}")
@@ -713,3 +847,74 @@ def admin_delete_player(request: Request, user_id: int):
 @app.post("/admin/players/{user_id}/reset")
 def admin_reset_link(request: Request, user_id: int):
     return _admin_action(request, db.reset_token, user_id, ok="已重新產生連結，舊連結失效。")
+
+
+# ---------- 商場控台 ----------
+
+@app.get("/admin/shop", response_class=HTMLResponse)
+def admin_shop(request: Request):
+    _require_admin(request)
+    with db.read() as conn:
+        ctx = {"rows": shop.admin_rows(conn), "c": shop.ceremony(conn), "open": shop.is_open(conn),
+               "prices": shop.prices(conn), "free": shop.FREE_TICKETS, "version": shop.version(conn),
+               "gift_nos": [g["no"] for g in shop.gifts_for(conn, 0) if not g["taken_by"]],
+               "has_round": db.active_round(conn) is not None,
+               "msg": request.query_params.get("msg"), "err": request.query_params.get("err")}
+    return templates.TemplateResponse(request, "admin_shop.html", ctx)
+
+
+@app.get("/admin/shop/state")
+def admin_shop_state(request: Request):
+    _require_admin(request)
+    with db.read() as conn:
+        return JSONResponse({"v": shop.version(conn)})
+
+
+def _admin_shop_action(request: Request, fn, *args, ok: str | None = None):
+    _require_admin(request)
+    try:
+        msg = fn(*args)
+    except db.BetError as e:
+        return redirect("/admin/shop", str(e), error=True)
+    return redirect("/admin/shop", ok or msg)
+
+
+@app.post("/admin/shop/open")
+def admin_shop_open(request: Request, value: int = Form(...)):
+    return _admin_shop_action(request, shop.set_open, bool(value), ok="商場開門了！" if value else "商場已打烊。")
+
+
+@app.post("/admin/shop/prices")
+def admin_shop_prices(request: Request, clue1: str = Form(""), clue2: str = Form(""),
+                      clue3: str = Form(""), ticket: str = Form("")):
+    return _admin_shop_action(request, shop.set_prices,
+                              {"clue1": clue1, "clue2": clue2, "clue3": clue3, "ticket": ticket}, ok="價格已更新。")
+
+
+@app.post("/admin/shop/pick")
+def admin_shop_pick(request: Request, no: int = Form(...), pos: int = Form(...)):
+    return _admin_shop_action(request, shop.pick_gift, None, no, pos)
+
+
+@app.post("/admin/shop/swap")
+def admin_shop_swap(request: Request, target: int = Form(...), pos: int = Form(...)):
+    return _admin_shop_action(request, shop.swap_gift, None, target, pos)
+
+
+_SHOP_STEPS = {
+    "start-draw": (shop.start_draw, "開始抽獎，抽獎券已停售。"),
+    "draw": (shop.draw_next, "開獎中，請看大螢幕！"),
+    "announce": (shop.announce, None),
+    "rechoose": (shop.rechoose, "已請他重選。"),
+    "reveal": (shop.reveal, "大螢幕顯示總表。"),
+    "end": (shop.end, "大螢幕已回到排行榜。"),
+    "reset-draw": (shop.reset_draw, "抽獎結果已清除，回到抽獎之前。"),
+}
+
+
+@app.post("/admin/shop/step/{step}")
+def admin_shop_step(request: Request, step: str):
+    if step not in _SHOP_STEPS:
+        raise HTTPException(404)
+    fn, ok = _SHOP_STEPS[step]
+    return _admin_shop_action(request, fn, ok=ok)

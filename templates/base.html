@@ -24,6 +24,22 @@
   <main class="wrap">
     {% block content %}{% endblock %}
   </main>
+  <script>
+  // 像素角色的圖：頁面上用到誰才抓誰，每張只抓一次（瀏覽器會留著）。
+  // 用 fetch 是為了帶 ngrok 的 header，直接寫 url() 會被 ngrok 警告頁攔下。
+  (() => {
+    const ids = new Set();
+    document.querySelectorAll('[style*="--ch-"]').forEach(e => ids.add(e.getAttribute('style').match(/--ch-(\w+)/)[1]));
+    ids.forEach(async id => {
+      let url = `/char/${id}.png`;
+      try {
+        const r = await fetch(url, {headers: {'ngrok-skip-browser-warning': '1'}});
+        if (r.ok) url = URL.createObjectURL(await r.blob());
+      } catch (e) {}
+      document.documentElement.style.setProperty('--ch-' + id, `url("${url}")`);
+    });
+  })();
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

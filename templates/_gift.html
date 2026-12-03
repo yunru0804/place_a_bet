@@ -1,0 +1,18 @@
+{# 禮物圖：static/gifts.png（tools/make_gifts.py 從 gifts_24/ 併成一張），1～99 號，一排 10 個 #}
+{% macro gbox(no) -%}
+<span class="gbox" role="img" aria-label="{{ no }} 號禮物" style="--x: {{ no % 10 }}; --y: {{ no // 10 }}"></span>
+{%- endmacro %}
+
+{# 有禮物盒的頁面放一次。跟角色圖一樣用 fetch 帶 ngrok 的 header，直接寫 url() 會被 ngrok 警告頁攔下 #}
+{% macro gift_sheet() -%}
+<script>
+(async () => {
+  let url = '/static/gifts.png';
+  try {
+    const r = await fetch(url, {cache: 'no-cache', headers: {'ngrok-skip-browser-warning': '1'}});
+    if (r.ok) url = URL.createObjectURL(await r.blob());
+  } catch (e) {}
+  document.documentElement.style.setProperty('--gifts', `url("${url}")`);
+})();
+</script>
+{%- endmacro %}

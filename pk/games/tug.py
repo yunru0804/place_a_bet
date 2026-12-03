@@ -32,7 +32,7 @@ class TugGame(TeamGame):
           `<div class="rope-wrap"><div class="rope-zone za ${$('panel-A').className.match(/team-\w+/)?.[0] || ''}"></div>` +
           `<div class="rope-zone zb ${$('panel-B').className.match(/team-\w+/)?.[0] || ''}"></div>` +
           '<div class="rope" id="rope"></div><div class="rope-mid"></div>' +
-          '<div class="knot" id="knot">🎀</div>' +
+          '<div class="knot" id="knot"></div>' +
           `<span class="rope-end ea">${esc(NAMES.A)}</span><span class="rope-end eb">${esc(NAMES.B)}</span></div>` +
           (side ? `<button type="button" class="tap-btn tug-btn ${$('panel-' + side).className.match(/team-\w+/)?.[0] || ''}" id="tugbtn" disabled>準備…</button>` : '');
         if (ME.on) {                                    // 有角色：讓角色站在自己那一端、抓著繩子
@@ -57,16 +57,16 @@ class TugGame(TeamGame):
         });
       }
       $('knot').style.left = (50 + s.pos * 0.42) + '%';
-      // 角色跟著繩子被拉動（跟蝴蝶結一樣的位移）
+      // 角色跟著繩子被拉動（跟繩結一樣的位移）
       // 最多拉到 20%／80%，不會整個人被拖出畫面（角色身體在圖的一側，太靠邊頭會被切掉）
       if (ME.on) ME.el.parentNode.style.left = Math.min(80, Math.max(20, (side === 'B' ? 72 : 28) + s.pos * 0.42)) + '%';
-      // 大螢幕：第一個人站在靠中間的位置，其他人往後排；人多就擠一點
+      // 大螢幕：第一個人站在靠中間的位置，其他人往後排；人多、或被拉到靠邊時就擠一點
       for (const k of ['A', 'B']) {
-        const team = crowdSide(k), gap = Math.min(8, 26 / Math.max(1, team.length - 1));
-        team.forEach((c, i) => {
-          const x = (k === 'A' ? 32 - i * gap : 68 + i * gap) + s.pos * 0.42;
-          c.sp.el.parentNode.style.left = Math.min(95, Math.max(5, x)) + '%';
-        });
+        const team = crowdSide(k), dir = k === 'A' ? -1 : 1;
+        const front = 50 + dir * 11 + s.pos * 0.12;
+        const room = k === 'A' ? front - 5 : 95 - front;
+        const gap = Math.min(9, 32 / Math.max(1, team.length - 1), room / Math.max(1, team.length - 1));
+        team.forEach((c, i) => { c.sp.el.parentNode.style.left = (front + dir * i * gap) + '%'; });
       }
       $('knot').classList.toggle('lead-a', s.pos < 0);
       $('knot').classList.toggle('lead-b', s.pos > 0);
