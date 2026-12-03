@@ -20,8 +20,8 @@
       </div>
     {% elif c.stage == 'draw' and not c.current %}
       <h2>誰第 {{ c.picks|length + (0 if c.phase == 'spin' else 1) }} 個選禮物？</h2>
-      <p class="cer-sub">箱子裡有 {{ c.total }} 個人的抽獎券</p>
-      <div class="cer-spot" id="spot"><div class="cer-noface">🎟️</div></div>
+      <p class="cer-sub">箱子裡有 {{ box_people }} 個人、{{ box_tickets }} 張抽獎券</p>
+      <div class="cer-box"><canvas id="boxidle"></canvas></div>
     {% else %}
       {% if c.stage == 'reveal' %}<h2>禮物都有新主人了！</h2>
       {% elif c.phase == 'chosen' %}<h2>{{ c.current.name }} 選好了！</h2><p class="cer-sub">等主持人公布</p>
