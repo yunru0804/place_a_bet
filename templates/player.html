@@ -146,7 +146,7 @@
                   {% if sheet %}<span class="sprite choice-sprite" style="{{ sheet }}; --row: 6"></span>{% endif %}
                   <em>{{ label }}</em>
                   {% if p and p.team %}<span class="team-tag team-{{ p.team }}">{{ TEAMS[p.team] }}</span>{% endif %}
-                  <b class="pick-mark" aria-hidden="true">✓</b>
+                  <b class="pick-mark" aria-hidden="true"></b>
                 </span>
               </label>
             {% endfor %}
@@ -189,9 +189,18 @@
   </section>
 {% endif %}
 
-{% if history %}
-<section class="history">
-  <h3>戰績</h3>
+<nav class="tabbar">
+  <a href="/p/{{ user.token }}/leaderboard"><span aria-hidden="true">🏆</span>排行榜</a>
+  <a href="/p/{{ user.token }}/casino"><span aria-hidden="true">🎰</span>娛樂城</a>
+  <a href="/p/{{ user.token }}/shop"{% if shop.turn or shop.need_gift %} class="hot"{% endif %}><span aria-hidden="true">🛒</span>商場</a>
+  <button type="button" id="history-open"><span aria-hidden="true">📊</span>戰績</button>
+</nav>
+
+<dialog class="history-dlg" id="history-dlg" aria-labelledby="history-title">
+  <button type="button" class="dlg-x" aria-label="關閉">✕</button>
+  <h2 id="history-title">戰績</h2>
+  {% if history %}
+  <div class="history">
   <ul>
   {% for h in history %}
     <li>
@@ -209,14 +218,11 @@
     </li>
   {% endfor %}
   </ul>
-</section>
-{% endif %}
-
-<nav class="tabbar">
-  <a href="/p/{{ user.token }}/leaderboard"><span aria-hidden="true">🏆</span>排行榜</a>
-  <a href="/p/{{ user.token }}/casino"><span aria-hidden="true">🎰</span>娛樂城</a>
-  <a href="/p/{{ user.token }}/shop"{% if shop.turn or shop.need_gift %} class="hot"{% endif %}><span aria-hidden="true">🛒</span>商場</a>
-</nav>
+  </div>
+  {% else %}
+  <p class="muted">還沒有紀錄</p>
+  {% endif %}
+</dialog>
 
 {# 結果彈窗：最新一筆（開獎或收到點數）沒看過就跳出來 #}
 {% if history %}
@@ -304,6 +310,11 @@
   } else if (seenRaw === null) {
     store.set(seenKey, '');
   }
+
+  // ---- 底部選單：戰績 ----
+  const hd = document.getElementById('history-dlg');
+  document.getElementById('history-open').onclick = () => hd.showModal();
+  hd.addEventListener('click', e => { if (e.target === hd || e.target.closest('.dlg-x')) hd.close(); });   // 點旁邊也會關
 
   // ---- 下注表單：籌碼 ----
   const form = document.getElementById('betform');
