@@ -25,7 +25,7 @@ FREE_TICKETS = 1            # 每位參加者送的抽獎券
 MAX_TICKETS_PER_BUY = 50
 CLUE_MAX_LEN = 80
 DRAW_SECONDS = 14           # 大螢幕開獎演出的長度（templates/_drawshow.html 的時間表）；這段時間手機和後台先不公布結果
-HANDOVER_SECONDS = 4        # 大螢幕「交禮物」動畫的長度；播完才公布到手機
+HANDOVER_SECONDS = 10       # 大螢幕「交禮物」演出的長度（同一個檔案）；播完才公布到手機
 CEREMONY = ("draw", "reveal")
 
 

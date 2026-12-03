@@ -143,7 +143,7 @@ templates/
   _pk_arena.html    PK／團體賽擂台殼（共用連線與倒數；各遊戲畫面由 CLIENT_JS 注入）
   _live.html        後台即時下注區塊
   _pkdraw.html      大螢幕的 PK 抽籤輪盤
-  _drawshow.html    大螢幕的禮物抽獎演出（改長度時，shop.py 的 DRAW_SECONDS 要一起改）
+  _drawshow.html    大螢幕的抽獎、交禮物演出（改長度時，shop.py 的 DRAW_SECONDS、HANDOVER_SECONDS 要一起改）
   _board.html       排行榜區塊
 static/style.css    樣式（會內嵌進每個頁面，見下方說明）
 static/chars/       角色圖（tools/import_party.py 從 static/DS_party/ 轉出來；原始圖不上傳）

@@ -95,15 +95,12 @@
       const win = cands.find(p => p.id === s.uid);
       if (win) await drawShow.play({pos: s.pos, tickets: s.tickets, win, age: s.age > 1.5 ? s.age : 0});
     };
-    // 交禮物：移動由 CSS 播，這裡配音效，禮物到手時兩個人一起歡呼
+    // 交禮物的演出（_drawshow.html），演完停在最後的畫面，直到抽下一位
     const handover = async () => {
-      sfx.play('flip');
-      await wait(2700);
-      document.querySelectorAll('#hand .sprite').forEach(e => e.style.setProperty('--row', 7));
-      sfx.play('jackpot');
-      fx.celebrate('big');
+      const d = JSON.parse(document.getElementById('hand').dataset.give);
+      await drawShow.give({...d, age: d.age > 1.5 ? d.age : 0});
     };
-    if (document.getElementById('hand')) handover();
+    if (document.getElementById('hand')) { busy = true; handover().finally(() => busy = false); }
     const poll = async () => {
       if (busy) return;
       busy = true;

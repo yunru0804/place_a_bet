@@ -5,19 +5,8 @@
 <div class="cer {{ 'cer-' ~ c.stage }}">
   <div class="cer-main">
     {% if hand %}
-      {# 交禮物：主人從左邊進場，禮物移到對方手上 #}
-      <h2 class="hand-title">{% if hand.back %}{{ hand.to.name }} 和 {{ hand.giver.name }} 交換禮物！{% else %}{{ hand.to.name }} 選了 {{ hand.no }} 號！{% endif %}</h2>
-      <p class="cer-sub hand-late">{% if hand.back %}{{ hand.no }} 號是 {{ hand.owner }} 準備的{% else %}是 {{ hand.giver.name }} 準備的{% endif %}</p>
-      <div class="hand" id="hand">
-        {% for who, p in [('giver', hand.giver), ('to', hand.to)] %}
-          <div class="hand-{{ who }}">
-            {% if p.vars %}<div class="sprite" style="{{ p.vars }}; --row: 6"></div>{% else %}<div class="cer-noface">🧍</div>{% endif %}
-            <div class="cer-name{{ ' team-' ~ p.team if p.team }}">{{ p.name }}</div>
-          </div>
-        {% endfor %}
-        <div class="hand-gift">{{ gbox(hand.no) }}</div>
-        {% if hand.back %}<div class="hand-gift back">{{ gbox(hand.back) }}</div>{% endif %}
-      </div>
+      {# 交禮物：演出在 _drawshow.html（drawShow.give），這裡只給資料 #}
+      <div id="hand" data-give="{{ hand|tojson|forceescape }}"></div>
     {% elif c.stage == 'draw' and not c.current %}
       <h2>誰第 {{ c.picks|length + (0 if c.phase == 'spin' else 1) }} 個選禮物？</h2>
       <p class="cer-sub">箱子裡有 {{ box_people }} 個人、{{ box_tickets }} 張抽獎券</p>

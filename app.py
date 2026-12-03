@@ -510,7 +510,7 @@ def _ceremony_ctx(conn) -> dict:
             t = c["picks"][last["swap_with"] - 1]
             giver, back = t["user_id"], t["no"]
         hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back,
-                "owner": last["owner"]}
+                "owner": last["owner"], "age": max(0.0, time.time() - last["announced_at"])}
     gone = {p["user_id"] for p in (c["picks"][:-1] if c["phase"] == "spin" else c["picks"])}
     box = [shop.tickets(conn, uid) for uid in people if uid not in gone]     # 箱子裡還有幾個人的券
     return {"c": c, "box_people": len(box), "box_tickets": sum(box), "in_ceremony": c["stage"] in shop.CEREMONY, "shop_open": shop.is_open(conn), "hand": hand,

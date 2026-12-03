@@ -1386,21 +1386,21 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 
 /* 大螢幕：交禮物 */
 .cer-order em { font-style: normal; font-size: 1.3rem; }
-.hand { position: relative; flex: 1; min-height: 0; width: 100%; max-width: 1300px; display: flex; align-items: center; justify-content: space-between; padding: 0 60px; }
-.hand-giver, .hand-to { width: 440px; display: flex; flex-direction: column; align-items: center; }
-.hand .sprite { --s: 8; }
-.hand .cer-name { font-size: 3.6rem; padding: 4px 36px; white-space: nowrap; }
-.hand-giver { animation: hand-in .9s .8s cubic-bezier(.2,.8,.3,1) both; }
-.hand-late { animation: fade .4s 1.2s both; }
-.hand-gift { --g: 190px; position: absolute; left: 50%; top: 50%; margin: -130px 0 0 -95px; animation: hand-gift 2.7s both; }
-.hand-gift:has(+ .back) { margin-top: -270px; }
-.hand-gift.back { margin-top: -60px; animation-name: hand-back; }
-@keyframes hand-in { from { transform: translateX(-700px); opacity: 0; } }
-@keyframes hand-gift {
-  0% { transform: translateX(-190px) scale(0); } 55% { transform: translateX(-190px) scale(0); } 68% { transform: translateX(-190px); }
-  100% { transform: translateX(190px); }
-}
-@keyframes hand-back {
-  0% { transform: translateX(190px) scale(0); } 55% { transform: translateX(190px) scale(0); } 68% { transform: translateX(190px); }
-  100% { transform: translateX(-190px); }
-}
+.give { --s: 8; }
+.give .g-act { position: absolute; left: 0; top: 0; width: 0; height: 0; visibility: hidden; }
+.give .g-act .sprite { --s: inherit; position: absolute; bottom: calc(var(--s) * -1px); left: calc(var(--fw) * var(--s) / -2); margin: 0; }
+.give .g-act.dark .sprite { filter: brightness(0) drop-shadow(0 0 3px #b9d8ff) drop-shadow(0 0 14px #7fb2ff); }       /* 揭曉前只看得到剪影 */
+.give .g-act .cer-name { position: absolute; left: 0; top: 2vh; margin: 0; transform: translateX(-50%); padding: 0 1.6vw; font-size: 6.4vh; line-height: 1.35; white-space: nowrap; }
+.give .g-act .cer-name.in { animation: g-name .5s cubic-bezier(.3,1.8,.6,1); }
+@keyframes g-name { from { transform: translateX(-50%) scale(.2); } }
+.give .g-gift { position: absolute; left: 0; top: 0; will-change: transform; }
+.give .g-gift .gbox { display: block; filter: drop-shadow(0 8px 0 rgba(16,24,64,.35)); }
+.g-title { position: absolute; left: 50%; top: 2.2vh; transform: translate(-50%, 0); white-space: nowrap; font-size: 6.4vh; font-weight: 900; line-height: 1.2; color: #fff;
+  text-shadow: 0 5px 0 #3d0a1a, 0 0 6px #3d0a1a, 0 0 24px #3d0a1a, 0 0 24px #3d0a1a; }
+.g-title.big { font-size: 7.2vh; color: var(--gold-hi); }
+.g-title.in { animation: g-title .45s cubic-bezier(.3,1.8,.6,1); }
+@keyframes g-title { from { transform: translate(-50%, 0) scale(.5); opacity: 0; } }
+.g-card { position: absolute; left: 50%; top: 54%; opacity: 0; white-space: nowrap; }
+.give .g-card .g-gift { position: static; display: inline-block; --g: 42vh; }
+.give .g-card .g-gift + .g-gift { margin-left: 4vw; }
+.g-card p { margin: 2vh 0 0; font-size: 8vh; font-weight: 900; white-space: nowrap; color: var(--gold-hi); text-shadow: 0 6px 0 #3d0a1a, 0 0 40px rgba(0,0,0,.8); }
