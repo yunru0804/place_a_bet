@@ -11,7 +11,8 @@
   4. 清掉沒連在身上的雜點（要保留特效的動作除外：勝利、失敗、思考、說話、唱歌）
 畫壞的格子、特例寫在 tools/party_config.json：
   {"Zoe": {"replace": {"tap_front_8": "tap_front_6"}, "ref": {"win": 2}, "scale": {"champagne": 0.9}}}
-  replace：某一格借用另一格；ref：用第幾格量身高（預設第 1 格）；scale：量完再乘的倍率
+  replace：某一格借用另一格；ref：用第幾格量身高（預設第 1 格）；scale：量完再乘的倍率；
+  clean：這幾格只留人（切圖時切進了隔壁格的手或特效），例如 ["win_front_2"]
 """
 
 import json
@@ -117,7 +118,8 @@ def build(name: str) -> str:
         ref = opt("ref", row, 2 if row == "tug" else 1) - 1
         target = TUG_STAND if row == "tug" else STAND
         scale = target / stand_height(alpha(bodies[ref])) * opt("scale", row, 1)
-        shown = [resize(a, scale) for a in (bodies if row in CLEAN else frames)]
+        shown = [resize(b if row in CLEAN or f"{row}_{i}" in cfg.get("clean", ()) else a, scale)
+                 for i, (a, b) in enumerate(zip(frames, bodies), 1)]
         masks = [alpha(resize(a, scale)) for a in bodies]
         xs = [body_x(m) for m in masks]
         ys = [int(np.where(m.any(1))[0][-1]) + 1 for m in masks]

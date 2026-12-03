@@ -1,0 +1,60 @@
+{# 大螢幕：抽一位 → 他選號碼 → 公布交禮物，最後是總表。整塊由 /admin/screen/ceremony 換掉 #}
+{% from "_gift.html" import gbox %}
+{% set by_no = {} %}
+{% for p in c.picks if p.no %}{% set _ = by_no.update({p.no: p}) %}{% endfor %}
+<div class="cer {{ 'cer-' ~ c.stage }}">
+  <div class="cer-main">
+    {% if hand %}
+      {# 交禮物：主人從左邊進場，禮物移到對方手上 #}
+      <h2 class="hand-title">{% if hand.back %}{{ hand.to.name }} 和 {{ hand.giver.name }} 交換禮物！{% else %}{{ hand.to.name }} 選了 {{ hand.no }} 號！{% endif %}</h2>
+      <p class="cer-sub hand-late">{% if hand.back %}{{ hand.no }} 號是 {{ hand.owner }} 準備的{% else %}是 {{ hand.giver.name }} 準備的{% endif %}</p>
+      <div class="hand" id="hand">
+        {% for who, p in [('giver', hand.giver), ('to', hand.to)] %}
+          <div class="hand-{{ who }}">
+            {% if p.vars %}<div class="sprite" style="{{ p.vars }}; --row: 6"></div>{% else %}<div class="cer-noface">🧍</div>{% endif %}
+            <div class="cer-name{{ ' team-' ~ p.team if p.team }}">{{ p.name }}</div>
+          </div>
+        {% endfor %}
+        <div class="hand-gift">{{ gbox(hand.no) }}</div>
+        {% if hand.back %}<div class="hand-gift back">{{ gbox(hand.back) }}</div>{% endif %}
+      </div>
+    {% elif c.stage == 'draw' and not c.current %}
+      <h2>誰第 {{ c.picks|length + (0 if c.phase == 'spin' else 1) }} 個選禮物？</h2>
+      <p class="cer-sub">箱子裡有 {{ c.total }} 個人的抽獎券</p>
+      <div class="cer-spot" id="spot"><div class="cer-noface">🎟️</div></div>
+    {% else %}
+      {% if c.stage == 'reveal' %}<h2>禮物都有新主人了！</h2>
+      {% elif c.phase == 'chosen' %}<h2>{{ c.current.name }} 選好了！</h2><p class="cer-sub">等主持人公布</p>
+      {% elif c.swap %}<h2>{{ c.current.name }} 只剩自己的禮物</h2><p class="cer-sub">要跟誰交換呢？</p>
+      {% else %}<h2>{{ c.current.name }}，請問你選擇幾號？</h2>{% endif %}
+      <div class="cer-row">
+        {% if c.current %}
+          {% set v = char_vars(c.current.avatar) %}
+          {% if v %}<div class="sprite cer-picker" style="{{ v }}; --row: {{ 7 if c.phase == 'chosen' else 8 }}"></div>{% endif %}
+        {% endif %}
+        <div class="cer-grid" style="--cols: {{ 4 if gift_nos|length <= 12 else 5 }}">
+          {% for no in gift_nos %}
+            {% set p = by_no.get(no) %}
+            <div class="cer-gift{{ ' taken' if p }}">
+              {{ gbox(no) }}
+              <div class="cer-by">
+                {% if p and c.stage == 'reveal' %}<small>{{ p.owner }} 送給</small>{{ p.name }}
+                {% elif p %}{{ p.name }}{% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+  {% if c.stage != 'reveal' %}
+  <ol class="cer-order" style="--n: {{ [c.total, 8]|max }}">
+    {% for i in range(c.total) %}
+      {% set p = c.picks[i] if i < c.picks|length and not (c.phase == 'spin' and i == c.picks|length - 1) else None %}
+      <li class="{{ 'now' if c.current and c.current.pos == i + 1 }}{{ ' past' if p and p.no }}{{ ' empty' if not p }}">
+        <b>{{ i + 1 }}</b><span>{{ p.name if p else '' }}</span>{% if p and p.no %}<em>{{ p.no }} 號</em>{% endif %}{% if p and p.team %}<i class="team-dot team-{{ p.team }}"></i>{% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</div>

@@ -85,6 +85,17 @@
   <span class="ce-go" aria-hidden="true">›</span>
 </a>
 
+{% set shop_text = '🎁 輪到你選禮物了！' if shop.turn else
+   '寫好禮物線索，才能開始購買' if shop.need_gift else
+   ('你準備的禮物，請交給 ' ~ shop.give_to) if shop.give_to else
+   {'draw': '抽獎選禮物中', 'reveal': '看看禮物是誰準備的', 'end': '看看禮物是誰準備的'}.get(shop.stage) or
+   ('營業中 · 線索券和抽獎券' if shop.open else '還沒開門') %}
+<a class="casino-entry shop-entry{{ ' hot' if shop.turn or shop.need_gift or (shop.give_to and shop.stage == 'draw') }}" href="/p/{{ user.token }}/shop">
+  <span class="ce-icons" aria-hidden="true">🛒</span>
+  <span class="ce-text"><b>商場</b><small>{{ shop_text }}</small></span>
+  <span class="ce-go" aria-hidden="true">›</span>
+</a>
+
 {% set pk = round and round.kind == 'pk' %}
 {% if eliminated and not pk %}
   <section class="table-card state-card">
@@ -366,16 +377,17 @@
   }
 
   // ---- 主持人開盤 / 關盤 / 結算時自動更新 ----
-  const initial = {{ {"round": round.id if round else None, "status": round.status if round else None, "epoch": epoch, "adj": adj, "team": user.team} | tojson }};
+  const initial = {{ {"round": round.id if round else None, "status": round.status if round else None, "epoch": epoch, "adj": adj, "team": user.team, "shop": shop.key} | tojson }};
   setInterval(async () => {
     if (window.pkLive) return;
     try {
       const r = await fetch(location.pathname + '/state', {cache: 'no-store'});
       if (!r.ok) return;
       const s = await r.json();
-      if (['round', 'status', 'epoch', 'adj', 'team'].some(k => s[k] !== initial[k])) location.replace(location.pathname);
+      if (s.my_pick) { location.href = location.pathname + '/shop'; return; }     // 抽到我了：直接跳去選號碼
+      if (['round', 'status', 'epoch', 'adj', 'team', 'shop'].some(k => s[k] !== initial[k])) location.replace(location.pathname);
     } catch (e) {}
-  }, 4000);
+  }, 3000);
 })();
 </script>
 {% endblock %}

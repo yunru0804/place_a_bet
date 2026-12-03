@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% from "_gift.html" import gbox %}
+{% block title %}{{ user.name }} · 商場{% endblock %}
+{% block manifest %}<link rel="manifest" href="/p/{{ user.token }}/manifest.webmanifest" crossorigin="use-credentials">{% endblock %}
+{% block body_class %}player shop-page{% if user.team %} team-{{ user.team }}{% endif %}{% endblock %}
+{% set base = '/p/' ~ user.token ~ '/shop' %}
+{% set ns = namespace(mine=None) %}
+{% for p in c.picks if p.user_id == user.id %}{% set ns.mine = p %}{% endfor %}
+{% set me = ns.mine %}
+{% set my_turn = c.phase == 'choose' and c.current.user_id == user.id %}
+
+{% macro clue_list(g) %}
+  <ol class="clues">
+    {% for text in g.clues %}
+      <li class="{{ 'got' if text else 'locked' }}{{ ' fresh' if fresh == g.no ~ '-' ~ loop.index }}">
+        <span class="cl-no">{{ loop.index }}</span><span>{{ text or '還沒解鎖' }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+{% endmacro %}
+
+{% block content %}
+{% include "_sfx.html" %}
+{% include "_fx.html" %}
+<div class="cs-top">
+  <a class="cs-back" href="/p/{{ user.token }}">‹ 回首頁</a>
+  <div class="cs-title">SHOP</div>
+  <span class="cs-name">{{ user.name }}</span>
+</div>
+<div class="cs-alert" id="alert" hidden><span></span><a href="/p/{{ user.token }}">過去看看 ›</a></div>
+
+<section class="bank">
+  <div class="coin" aria-hidden="true">$</div>
+  <div class="bank-text">
+    <div class="label">我的籌碼</div>
+    <div class="points" id="points">{{ user.balance }}</div>
+  </div>
+  {% if gift and c.stage == 'shop' %}<div class="pending-tag">抽獎券<b>{{ tickets }}</b></div>{% endif %}
+  {% if me %}<div class="pending-tag">我的順位<b>{{ me.pos }}</b></div>{% endif %}
+</section>
+
+{# ---------------- 抽獎與選禮物的進度 ---------------- #}
+{% if c.stage != 'shop' %}
+<section class="table-card shop-state">
+  {% if me and me.no and me.open %}
+    <h2 class="question">你的禮物是</h2>
+    <div class="my-prize">{{ gbox(me.no) }}</div>
+    <p class="shop-lead">這是 <b>{{ me.owner }}</b> 準備的！</p>
+  {% elif me and me.no %}
+    <h2 class="question">你選了</h2>
+    <div class="my-prize">{{ gbox(me.no) }}</div>
+    <p class="shop-lead">先別說出來，等主持人公布！</p>
+  {% elif c.phase == 'chosen' and c.current.user_id == user.id %}
+    <h2 class="question">選好了！</h2><p class="shop-lead">等主持人公布你要跟誰交換</p>
+  {% elif my_turn %}<h2 class="question">輪到你選禮物了！</h2>
+  {% elif me %}<h2 class="question">你是第 {{ me.pos }} 個</h2><p class="shop-lead">請看大螢幕</p>
+  {% elif c.phase in ('choose', 'chosen') %}
+    <h2 class="question">{{ c.current.name }} {{ '正在選禮物' if c.phase == 'choose' else '選好了' }}</h2>
+    <p class="shop-lead">{{ '你的 %d 張抽獎券還在箱子裡' % tickets if gift else '請看大螢幕' }}</p>
+  {% elif gift and c.stage == 'draw' %}
+    <h2 class="question">抽獎中，請看大螢幕</h2><p class="shop-lead">你的 {{ tickets }} 張抽獎券還在箱子裡</p>
+  {% else %}<h2 class="question">交換禮物進行中</h2><p class="shop-lead">你沒有寫禮物線索，這次不會抽到你</p>{% endif %}
+  {% for p in c.picks if p.open and p.gift_id == user.id %}
+    <p class="give-to">你準備的禮物，請交給<b>{{ p.name }}</b></p>
+  {% endfor %}
+</section>
+{% endif %}
+
+{# 抽到的人：手機直接跳出來問要選幾號，選完才會關掉 #}
+{% if my_turn %}
+<dialog class="gift-dlg choose-dlg" id="choose" aria-label="選禮物" tabindex="-1" autofocus>
+  {% if c.swap %}
+  <h2>只剩你自己的禮物，<br>請問你要跟誰交換？</h2>
+  <form method="post" action="{{ base }}/swap">
+    <div class="choose-grid">
+      {% for p in c.picks if p.no and p.user_id != user.id %}
+        <label><input type="radio" name="pos" value="{{ p.pos }}" data-say="跟 {{ p.name }} 交換" required><span>{{ gbox(p.no) }}<small>{{ p.name }}</small></span></label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="gold-btn" disabled>先選一個人</button>
+  </form>
+  {% else %}
+  <h2>請問你選擇幾號？</h2>
+  <form method="post" action="{{ base }}/pick">
+    <div class="choose-grid">
+      {% for g in gifts if not g.mine and not g.taken_by %}
+        <label><input type="radio" name="no" value="{{ g.no }}" data-say="就選 {{ g.no }} 號" required><span>{{ gbox(g.no) }}<small class="pips">{% for i in range(3) %}<i class="{{ 'on' if i < g.count }}"></i>{% endfor %}</small></span></label>
+      {% endfor %}
+    </div>
+    {% for g in gifts if not g.mine and not g.taken_by %}
+      <div class="choose-info" data-for="{{ g.no }}" hidden>
+        {% if g.count %}<ol class="clues">{% for t in g.clues if t %}<li class="got"><span class="cl-no">{{ loop.index }}</span><span>{{ t }}</span></li>{% endfor %}</ol>
+        {% else %}<p class="shop-lead">你沒有買過 {{ g.no }} 號的線索</p>{% endif %}
+      </div>
+    {% endfor %}
+    <button type="submit" class="gold-btn" disabled>先選一個號碼</button>
+  </form>
+  {% endif %}
+</dialog>
+{% endif %}
+
+{# ---------------- 我的禮物 ---------------- #}
+{% if not gift and c.stage == 'shop' %}
+<section class="table-card">
+  <h2 class="question">🔒 寫好線索，才能開始購買</h2>
+  <p class="shop-lead">用 3 條線索介紹你準備的交換禮物，別人要花籌碼才看得到。越後面越貴，所以從模糊寫到明確。</p>
+  <form method="post" action="{{ base }}/gift" class="gift-form" data-confirm="送出線索？商場開門後就不能再改。">
+    {% for hint, ph in [('最模糊', '例如：冬天會想到它'), ('有點像了', '例如：放在桌上用的'), ('快猜到了', '例如：插電會發熱')] %}
+      <label>線索 {{ loop.index }}<small>{{ hint }}</small>
+        <textarea name="clue{{ loop.index }}" rows="2" maxlength="{{ clue_max }}" placeholder="{{ ph }}" required></textarea></label>
+    {% endfor %}
+    <button type="submit" class="gold-btn">寫好了，進入商場</button>
+  </form>
+</section>
+{% elif gift and c.stage in ('shop', 'draw') %}
+<details class="my-gift" {{ 'open' if not open and c.stage == 'shop' }}>
+  <summary>我準備的禮物<small>編號只有你知道，點開前先看看旁邊</small></summary>
+  <div class="my-gift-body">
+    {{ gbox(gift.no) }}
+    <p>你的禮物在商場裡是 <b>{{ gift.no }} 號</b>，先別告訴別人。公布後再把禮物交給選到的人。</p>
+  </div>
+  {% if editable %}
+  <form method="post" action="{{ base }}/gift" class="gift-form">
+    {% for t in (gift.clue1, gift.clue2, gift.clue3) %}
+      <label>線索 {{ loop.index }}<textarea name="clue{{ loop.index }}" rows="2" maxlength="{{ clue_max }}" required>{{ t }}</textarea></label>
+    {% endfor %}
+    <button type="submit" class="ghost">儲存修改</button>
+  </form>
+  {% else %}
+  <ol class="clues">{% for t in (gift.clue1, gift.clue2, gift.clue3) %}<li class="got"><span class="cl-no">{{ loop.index }}</span><span>{{ t }}</span></li>{% endfor %}</ol>
+  {% endif %}
+</details>
+{% endif %}
+
+{# ---------------- 抽獎券 ---------------- #}
+{% if gift and c.stage == 'shop' %}
+<section class="table-card shop-ticket">
+  <div class="raffle" aria-hidden="true"><span>抽獎券</span><b>× {{ tickets }}</b></div>
+  <p class="shop-lead">被抽到的人依序選禮物。券越多，越有機會先被抽到。</p>
+  {% if sells.ticket %}
+  <form method="post" action="{{ base }}/ticket" id="ticketform" data-price="{{ prices.ticket }}">
+    <div class="stepper">
+      <button type="button" data-step="-1" aria-label="少一張">−</button>
+      <output id="qty-show">1</output>
+      <button type="button" data-step="1" aria-label="多一張">＋</button>
+    </div>
+    <input type="hidden" name="qty" value="1"><input type="hidden" name="cost" value="{{ prices.ticket }}">
+    <button type="submit" class="gold-btn">買 1 張 · {{ prices.ticket }}</button>
+  </form>
+  {% else %}<p class="shop-closed">商場還沒開門，開門後一張 {{ prices.ticket }} 點</p>{% endif %}
+</section>
+{% endif %}
+
+{# ---------------- 禮物架 ---------------- #}
+{% if gifts and (gift or c.stage != 'shop') %}
+<section class="table-card">
+  <h2 class="question shelf-title">{{ '打聽禮物' if sells.clue else '禮物架' }}</h2>
+  {% if c.stage == 'shop' and not open %}<p class="shop-closed">商場還沒開門，開門後就能買線索</p>{% endif %}
+  <div class="shelf">
+    {% for g in gifts %}
+      <button type="button" class="shelf-item{{ ' mine' if g.mine }}{{ ' taken' if g.taken_by }}" data-gift="{{ g.no }}"
+              aria-label="禮物 {{ g.no }}">
+        {{ gbox(g.no) }}
+        {% if g.taken_by %}<small>{{ g.taken_by }}</small>
+        {% elif g.mine %}<small>我的</small>
+        {% else %}<small class="pips" aria-label="已解鎖 {{ g.count }} 條線索">{% for i in range(3) %}<i class="{{ 'on' if i < g.count }}"></i>{% endfor %}</small>{% endif %}
+      </button>
+    {% endfor %}
+  </div>
+</section>
+
+{% for g in gifts %}
+<dialog class="gift-dlg" id="gift-{{ g.no }}" aria-label="禮物 {{ g.no }}">
+  <form method="dialog"><button class="dlg-x" aria-label="關閉">✕</button></form>
+  {{ gbox(g.no) }}
+  <h2>禮物 {{ g.no }}</h2>
+  {% if g.mine %}
+    <p class="shop-lead">這是你自己準備的禮物。</p>
+  {% else %}
+    {{ clue_list(g) }}
+    {% if g.taken_by %}<p class="shop-lead">已經被 {{ g.taken_by }} 選走了</p>
+    {% elif sells.clue and gift and g.next %}
+      {% set cost = prices['clue' ~ g.next] %}
+      <form method="post" action="{{ base }}/clue">
+        <input type="hidden" name="no" value="{{ g.no }}"><input type="hidden" name="level" value="{{ g.next }}">
+        <input type="hidden" name="cost" value="{{ cost }}">
+        <button type="submit" class="gold-btn" {{ 'disabled' if user.balance < cost }}>{{ '籌碼不夠，需要 %d' % cost if user.balance < cost else '解鎖線索 %d · %d' % (g.next, cost) }}</button>
+      </form>
+    {% elif not g.next %}<p class="shop-lead">三條線索都到手了</p>{% endif %}
+  {% endif %}
+</dialog>
+{% endfor %}
+{% endif %}
+
+{# ---------------- 順位表 ---------------- #}
+{% if c.picks %}
+<section class="history">
+  <h3>抽到的順序</h3>
+  <ul>
+    {% for p in c.picks %}
+      <li class="{{ 'is-me' if p.user_id == user.id }}">
+        <span class="h-round">{{ p.pos }}</span>
+        <span class="h-title">{{ p.name }}{% if p.open and p.owner %}<small>{{ p.owner }} 準備的</small>{% endif %}</span>
+        {% if p.no and p.open %}<span class="h-res void">禮物 {{ p.no }}</span>
+        {% elif c.current and c.current.pos == p.pos %}<span class="h-res win">{{ '選擇中' if c.phase == 'choose' else '選好了' }}</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const V = {{ version | tojson }}, BASE = {{ base | tojson }}, FRESH = {{ fresh | tojson }}, BAL = {{ user.balance }};
+  const $ = id => document.getElementById(id);
+  if (location.search) history.replaceState(null, '', BASE);      // 重新整理時不要再跳一次訊息
+
+  // 草稿：填線索填到一半，離開或重新整理也不會不見
+  const form = document.querySelector('.gift-form'), DRAFT = 'gift_draft_' + BASE;
+  {% if not gift %}
+  if (form) {
+    try { const d = JSON.parse(localStorage.getItem(DRAFT) || '{}'); for (const k in d) if (form.elements[k]) form.elements[k].value = d[k]; } catch (e) {}
+    form.addEventListener('input', () => { try { localStorage.setItem(DRAFT, JSON.stringify(Object.fromEntries(new FormData(form)))); } catch (e) {} });
+  }
+  {% else %}
+  try { localStorage.removeItem(DRAFT); } catch (e) {}
+  {% endif %}
+
+  // 送出前確認，並防止連點買兩次
+  document.querySelectorAll('form[method=post]').forEach(f => f.addEventListener('submit', e => {
+    if (f.dataset.sent || (f.dataset.confirm && !confirm(f.dataset.confirm))) { e.preventDefault(); return; }
+    f.dataset.sent = '1';
+  }));
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
+  // 抽獎券張數
+  const tf = $('ticketform');
+  if (tf) {
+    const price = +tf.dataset.price, btn = tf.querySelector('.gold-btn');
+    const max = Math.max(1, Math.min({{ qty_max }}, price ? Math.floor(BAL / price) : {{ qty_max }}));
+    let q = 1;
+    const paint = () => {
+      $('qty-show').textContent = q; tf.elements.qty.value = q; tf.elements.cost.value = q * price;
+      btn.disabled = q * price > BAL;
+      btn.textContent = btn.disabled ? `籌碼不夠，需要 ${q * price}` : `買 ${q} 張 · ${q * price}`;
+    };
+    tf.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
+      q = Math.max(1, Math.min(max, q + +b.dataset.step)); sfx.play('chip'); paint();
+    }));
+    paint();
+  }
+
+  // 禮物視窗
+  const show = no => { const d = $('gift-' + no); if (d && !d.open) d.showModal(); };
+  document.querySelectorAll('[data-gift]').forEach(b => b.addEventListener('click', () => { sfx.play('flip'); show(b.dataset.gift); }));
+  document.querySelectorAll('.gift-dlg:not(.choose-dlg)').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+  if (FRESH && !document.querySelector('.toast.err')) show(FRESH.split('-')[0]);
+
+  // 輪到我：直接跳出選號碼的視窗
+  const ch = $('choose');
+  if (ch) {
+    document.querySelectorAll('.gift-dlg[open]').forEach(d => d.close());
+    ch.showModal(); ch.focus();
+    ch.addEventListener('cancel', e => e.preventDefault());
+    sfx.play('win');
+    if (navigator.vibrate) navigator.vibrate([80, 60, 80, 60, 160]);
+    ch.addEventListener('change', e => {
+      const btn = ch.querySelector('.gold-btn');
+      btn.disabled = false; btn.textContent = e.target.dataset.say;
+      ch.querySelectorAll('.choose-info').forEach(d => d.hidden = d.dataset.for !== e.target.value);
+      btn.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      sfx.play('chip');
+    });
+  }
+
+  // 自動更新：正在打字或看禮物時先不打斷，輪到選禮物時例外
+  const ALERT = {voting: '🗳️ PK 投票開始了！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  let dirty = false;
+  if (form) form.addEventListener('input', () => dirty = true);
+  const check = async () => {
+    try {
+      const r = await fetch(BASE + '/state', {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+      if (!r.ok) return;
+      const s = await r.json();
+      $('alert').hidden = !ALERT[s.round];
+      if (ALERT[s.round]) $('alert').querySelector('span').textContent = ALERT[s.round];
+      const stageMoved = s.v.split('|')[0] !== V.split('|')[0] || s.turn !== !!$('choose');
+      const busy = dirty || document.querySelector('.gift-dlg[open]') || document.querySelector('form[data-sent]');
+      if ((s.v !== V || s.balance !== BAL) && (!busy || stageMoved)) location.reload();
+    } catch (e) {}
+  };
+  check();
+  setInterval(check, 2000);
+})();
+</script>
+{% endblock %}

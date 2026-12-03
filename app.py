@@ -12,6 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 import casino
 import db
+import shop
 from pk.hub import hub
 from pk.registry import GAME_INFO, NOBET_GAMES, PK_GAMES, SOLO_GAMES, TEAM_GAMES, client_js
 
@@ -196,10 +197,12 @@ def player_page(request: Request, token: str):
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
         pk = _pk_ctx(conn, rnd, user["id"])
+        shop_entry = shop.entry(conn, user["id"])
     available = user["balance"] + (bet["amount"] if bet else 0)
     return templates.TemplateResponse(request, "player.html", {
         **pk,
         "user": user, "round": rnd, "bet": bet, "history": history, "epoch": epoch, "adj": adj,
+        "shop": shop_entry,
         "max_bet": available if db.MAX_BET is None else min(db.MAX_BET, available), "min_bet": db.MIN_BET,
         # 剩不到最低注額就等於出局
         "eliminated": user["balance"] < db.MIN_BET and user["pending"] == 0,
@@ -284,7 +287,9 @@ def player_state(token: str):
         rnd = db.active_round(conn)
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
-    return JSONResponse({"round": rnd["id"] if rnd else None,
+        mall = shop.entry(conn, user["id"])
+    return JSONResponse({"shop": mall["key"], "my_pick": mall["turn"],
+                         "round": rnd["id"] if rnd else None,
                          "status": rnd["status"] if rnd else None,
                          "epoch": epoch, "adj": adj, "team": user["team"]})
 
@@ -353,6 +358,69 @@ async def casino_hilo_cashout(request: Request, token: str):
 
 # ======================= 管理員 =======================
 
+# ======================= 商場（交換禮物的線索與抽獎券） =======================
+
+@app.get("/p/{token}/shop", response_class=HTMLResponse)
+def shop_page(request: Request, token: str):
+    with db.read() as conn:
+        user = _player(conn, token)
+        uid = user["id"]
+        rnd = db.active_round(conn)
+        ctx = {"user": user, "gift": shop.my_gift(conn, uid), "editable": shop.gift_editable(conn, uid),
+               "open": shop.is_open(conn), "sells": shop.sells(conn), "prices": shop.prices(conn),
+               "tickets": shop.tickets(conn, uid), "gifts": shop.gifts_for(conn, uid),
+               "c": shop.ceremony(conn, viewer=uid), "version": shop.version(conn, uid),
+               "clue_max": shop.CLUE_MAX_LEN, "qty_max": shop.MAX_TICKETS_PER_BUY,
+               "round_status": rnd["status"] if rnd else None}
+    ctx.update(msg=request.query_params.get("msg"), err=request.query_params.get("err"),
+               fresh=request.query_params.get("fresh"))
+    return templates.TemplateResponse(request, "shop.html", ctx)
+
+
+@app.get("/p/{token}/shop/state")
+def shop_state(token: str):
+    with db.read() as conn:
+        user = _player(conn, token)
+        rnd = db.active_round(conn)
+        return JSONResponse({"v": shop.version(conn, user["id"]), "turn": shop.entry(conn, user["id"])["turn"], "balance": user["balance"],
+                             "round": rnd["status"] if rnd else None})
+
+
+def _shop_action(token: str, fn, *args, query: str = ""):
+    with db.read() as conn:
+        user = _player(conn, token)
+    url = f"/p/{token}/shop"
+    try:
+        return redirect(url + query, fn(user["id"], *args))
+    except db.BetError as e:
+        return redirect(url, str(e), error=True)
+
+
+@app.post("/p/{token}/shop/gift")
+def shop_save_gift(token: str, clue1: str = Form(""), clue2: str = Form(""), clue3: str = Form("")):
+    return _shop_action(token, shop.save_gift, [clue1, clue2, clue3])
+
+
+@app.post("/p/{token}/shop/ticket")
+def shop_buy_ticket(token: str, qty: int = Form(...), cost: int = Form(...)):
+    return _shop_action(token, shop.buy_ticket, qty, cost)
+
+
+@app.post("/p/{token}/shop/clue")
+def shop_buy_clue(token: str, no: int = Form(...), level: int = Form(...), cost: int = Form(...)):
+    return _shop_action(token, shop.buy_clue, no, level, cost, query=f"?fresh={no}-{level}")
+
+
+@app.post("/p/{token}/shop/pick")
+def shop_pick(token: str, no: int = Form(...)):
+    return _shop_action(token, shop.pick_gift, no)
+
+
+@app.post("/p/{token}/shop/swap")
+def shop_swap(token: str, pos: int = Form(...)):
+    return _shop_action(token, shop.swap_gift, pos)
+
+
 def _is_admin(request: Request) -> bool:
     return request.session.get("admin") is True
 
@@ -415,7 +483,8 @@ def admin_screen(request: Request):
     with db.read() as conn:
         rnd = db.active_round(conn)
         ctx = {"round": rnd, "board": db.leaderboard(conn), "min_bet": db.MIN_BET,
-               "data_url": "/admin/leaderboard/data", "epoch": db.get_epoch(conn)}
+               "data_url": "/admin/leaderboard/data", "epoch": db.get_epoch(conn),
+               **_ceremony_ctx(conn)}
         ctx.update(_live_ctx(conn, rnd))
         ctx.update(_pk_ctx(conn, rnd, None))
         ctx["crowd"] = []
@@ -435,13 +504,47 @@ def admin_screen(request: Request):
     return templates.TemplateResponse(request, "screen.html", ctx)
 
 
+def _ceremony_ctx(conn) -> dict:
+    """大螢幕的抽獎／選禮物畫面。大螢幕本身就是公布的地方，所以拿得到已公布的最新結果。"""
+    c = shop.ceremony(conn, spoiler=True)
+    people = {u["id"]: {"id": u["id"], "name": u["name"], "team": u["team"], "vars": char_vars(u["avatar"])}
+              for u in db.users(conn) if shop.my_gift(conn, u["id"])}
+    hand = None            # 交禮物的畫面：誰把幾號交給誰；交換時另外帶最後一位回送的禮物
+    last = c["picks"][-1] if c["picks"] else None
+    if c["stage"] == "draw" and last and last["open"]:
+        giver, back = last["gift_id"], None
+        if last["swap_with"]:
+            t = c["picks"][last["swap_with"] - 1]
+            giver, back = t["user_id"], t["no"]
+        hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back,
+                "owner": last["owner"]}
+    return {"c": c, "in_ceremony": c["stage"] in shop.CEREMONY, "shop_open": shop.is_open(conn), "hand": hand,
+            "people": list(people.values()), "gift_nos": [g["no"] for g in shop.gifts_for(conn, 0)],
+            "ceremony_v": "|".join(map(str, (c["stage"], "shown" if hand else c["phase"], len(c["picks"]), c["total"],
+                                              db.get_epoch(conn))))}
+
+
+@app.get("/admin/screen/ceremony")
+def admin_screen_ceremony(request: Request):
+    """儀式進行中大螢幕每秒問一次。spin = 剛抽出、動畫要播的那一位。"""
+    _require_admin(request)
+    with db.read() as conn:
+        ctx = _ceremony_ctx(conn)
+    spin, picks = None, ctx["c"]["picks"]
+    if ctx["c"]["phase"] == "spin":
+        spin = {"pos": picks[-1]["pos"], "uid": picks[-1]["user_id"], "gone": [p["user_id"] for p in picks[:-1]]}
+    return JSONResponse({"v": ctx["ceremony_v"], "spin": spin,
+                         "html": templates.get_template("_ceremony.html").render(ctx)})
+
+
 @app.get("/admin/screen/state")
 def admin_screen_state(request: Request):
     _require_admin(request)
     with db.read() as conn:
         rnd = db.active_round(conn)
         epoch = db.get_epoch(conn)
-    return JSONResponse({"round": rnd["id"] if rnd else None,
+        mall = [shop.stage(conn) in shop.CEREMONY, shop.is_open(conn)]
+    return JSONResponse({"round": rnd["id"] if rnd else None, "ceremony": mall[0], "shop_open": mall[1],
                          "status": rnd["status"] if rnd else None, "epoch": epoch})
 
 
@@ -751,3 +854,74 @@ def admin_delete_player(request: Request, user_id: int):
 @app.post("/admin/players/{user_id}/reset")
 def admin_reset_link(request: Request, user_id: int):
     return _admin_action(request, db.reset_token, user_id, ok="已重新產生連結，舊連結失效。")
+
+
+# ---------- 商場控台 ----------
+
+@app.get("/admin/shop", response_class=HTMLResponse)
+def admin_shop(request: Request):
+    _require_admin(request)
+    with db.read() as conn:
+        ctx = {"rows": shop.admin_rows(conn), "c": shop.ceremony(conn), "open": shop.is_open(conn),
+               "prices": shop.prices(conn), "free": shop.FREE_TICKETS, "version": shop.version(conn),
+               "gift_nos": [g["no"] for g in shop.gifts_for(conn, 0) if not g["taken_by"]],
+               "has_round": db.active_round(conn) is not None,
+               "msg": request.query_params.get("msg"), "err": request.query_params.get("err")}
+    return templates.TemplateResponse(request, "admin_shop.html", ctx)
+
+
+@app.get("/admin/shop/state")
+def admin_shop_state(request: Request):
+    _require_admin(request)
+    with db.read() as conn:
+        return JSONResponse({"v": shop.version(conn)})
+
+
+def _admin_shop_action(request: Request, fn, *args, ok: str | None = None):
+    _require_admin(request)
+    try:
+        msg = fn(*args)
+    except db.BetError as e:
+        return redirect("/admin/shop", str(e), error=True)
+    return redirect("/admin/shop", ok or msg)
+
+
+@app.post("/admin/shop/open")
+def admin_shop_open(request: Request, value: int = Form(...)):
+    return _admin_shop_action(request, shop.set_open, bool(value), ok="商場開門了！" if value else "商場已打烊。")
+
+
+@app.post("/admin/shop/prices")
+def admin_shop_prices(request: Request, clue1: str = Form(""), clue2: str = Form(""),
+                      clue3: str = Form(""), ticket: str = Form("")):
+    return _admin_shop_action(request, shop.set_prices,
+                              {"clue1": clue1, "clue2": clue2, "clue3": clue3, "ticket": ticket}, ok="價格已更新。")
+
+
+@app.post("/admin/shop/pick")
+def admin_shop_pick(request: Request, no: int = Form(...), pos: int = Form(...)):
+    return _admin_shop_action(request, shop.pick_gift, None, no, pos)
+
+
+@app.post("/admin/shop/swap")
+def admin_shop_swap(request: Request, target: int = Form(...), pos: int = Form(...)):
+    return _admin_shop_action(request, shop.swap_gift, None, target, pos)
+
+
+_SHOP_STEPS = {
+    "start-draw": (shop.start_draw, "開始抽獎，抽獎券已停售。"),
+    "draw": (shop.draw_next, "開獎中，請看大螢幕！"),
+    "announce": (shop.announce, None),
+    "rechoose": (shop.rechoose, "已請他重選。"),
+    "reveal": (shop.reveal, "大螢幕顯示總表。"),
+    "end": (shop.end, "大螢幕已回到排行榜。"),
+    "reset-draw": (shop.reset_draw, "抽獎結果已清除，回到抽獎之前。"),
+}
+
+
+@app.post("/admin/shop/step/{step}")
+def admin_shop_step(request: Request, step: str):
+    if step not in _SHOP_STEPS:
+        raise HTTPException(404)
+    fn, ok = _SHOP_STEPS[step]
+    return _admin_shop_action(request, fn, ok=ok)

@@ -414,12 +414,13 @@
       if (!r.ok) return;
       const s = await r.json();
       const box = $('alert');
+      if (s.my_pick) { location.href = `/p/${TOKEN}/shop`; return; }     // 抽到我選禮物了
       box.hidden = !ALERT[s.status];
       if (ALERT[s.status]) box.querySelector('span').textContent = ALERT[s.status];
     } catch (e) {}
   };
   check();
-  setInterval(check, 5000);
+  setInterval(check, 3000);
 })();
 </script>
 {% endblock %}

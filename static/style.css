@@ -1201,3 +1201,157 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .splash[hidden] { display: none; }
 .splash-link { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .splash-link:active { transform: scale(.96); }
+
+/* ============ 商場 ============ */
+.casino-entry.shop-entry { background: linear-gradient(100deg, #17324f, #1f5f8b 55%, #17324f); box-shadow: 0 5px 0 #0b1c2e, 0 8px 20px rgba(0,0,0,.35); }
+.casino-entry.shop-entry .ce-text small { color: #cfe6f7; }
+.casino-entry.shop-entry.hot { border-color: var(--gold-hi); animation: pulse-gold 1.4s ease-in-out infinite; }
+body.pk-on .shop-entry { display: none; }
+
+/* 像素禮物盒 */
+.gbox {
+  display: inline-block; width: var(--g, 64px); aspect-ratio: 1; flex: none;
+  background: url(gifts.png) calc(var(--x) * 100% / 9) calc(var(--y) * 100% / 9) / 1000% 1000% no-repeat;
+}
+
+.shop-lead { margin: -6px 0 14px; text-align: center; color: #dcebe3; }
+.shop-state .shop-lead:last-child, .turn-card .shop-lead:last-child { margin-bottom: 0; }
+.shop-closed { margin: 0 0 14px; padding: 10px; text-align: center; border-radius: 12px; background: rgba(0,0,0,.25); color: var(--muted); }
+.shop-ticket .shop-closed { margin-bottom: 0; }
+.turn-card { border-color: var(--gold-hi); box-shadow: 0 0 0 3px rgba(247,201,72,.35), 0 0 30px rgba(247,201,72,.45); }
+.my-prize { --g: 120px; text-align: center; margin-bottom: 18px; }
+
+.gift-form label { display: block; margin-bottom: 12px; font-weight: 700; }
+.gift-form label small { margin-left: 8px; font-weight: 500; color: var(--muted); }
+.gift-form textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 10px 12px; resize: vertical; font: inherit; color: var(--text);
+  background: rgba(0,0,0,.35); border: 2px solid var(--gold-lo); border-radius: 12px;
+}
+.gift-form textarea::placeholder { color: rgba(253,248,236,.45); }
+.gift-form textarea:focus { outline: none; border-color: var(--gold); }
+.my-gift { margin-bottom: 18px; padding: 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+.my-gift summary { font-weight: 900; cursor: pointer; }
+.my-gift summary small { display: block; font-weight: 500; color: var(--muted); }
+.my-gift-body { display: flex; align-items: center; gap: 14px; margin: 14px 0; }
+.my-gift-body p { margin: 0; }
+
+/* 抽獎券：票根造型 */
+.raffle {
+  display: flex; align-items: center; justify-content: space-between; margin: 0 auto 22px; padding: 14px 26px; max-width: 300px;
+  color: #5c0009; font-weight: 900; font-size: 1.25rem;
+  background: radial-gradient(circle at 0 50%, transparent 10px, #ffe9a8 11px) 0 0 / 51% 100% no-repeat,
+              radial-gradient(circle at 100% 50%, transparent 10px, #ffe9a8 11px) 100% 0 / 51% 100% no-repeat;
+}
+.raffle b { font-family: var(--display); font-weight: 400; font-size: 1.7rem; padding-left: 18px; border-left: 3px dashed #c9a227; }
+.stepper { display: flex; justify-content: center; align-items: center; gap: 18px; margin-bottom: 14px; }
+.stepper button { width: 52px; height: 52px; border-radius: 50%; font-size: 1.5rem; font-weight: 900; color: var(--gold-hi); background: rgba(0,0,0,.35); border: 2px solid var(--gold-lo); }
+.stepper output { min-width: 64px; text-align: center; font-family: var(--display); font-size: 2.2rem; color: var(--gold-hi); }
+
+/* 禮物架 */
+.shelf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 8px; }
+.shelf-item { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 4px 0; background: none; border: none; }
+.shelf-item .gbox { --g: min(64px, 17vw); transition: transform .15s; }
+.shelf-item:active .gbox { transform: scale(.92); }
+.shelf-item small { max-width: 100%; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; font-weight: 700; }
+.shelf-item.taken .gbox { filter: grayscale(1) brightness(.6); }
+.shelf-item.mine .gbox { opacity: .45; }
+.pips { display: flex; align-items: center; gap: 5px; }
+.pips i { width: 10px; height: 10px; border: 2px solid var(--gold-lo); }
+.pips i.on { background: var(--gold-hi); border-color: var(--gold-hi); }
+
+.gift-dlg {
+  width: min(92vw, 400px); max-height: 88dvh; padding: 24px 20px; text-align: center; color: var(--text); overflow: auto;
+  background: linear-gradient(180deg, #0e6b47, #063322); border: 3px solid var(--gold); border-radius: 24px;
+}
+.gift-dlg::backdrop { background: rgba(0,0,0,.7); }
+.gift-dlg[open] { animation: pop .3s cubic-bezier(.3,1.4,.6,1); }
+.gift-dlg .gbox { --g: 96px; }
+.gift-dlg h2 { margin: 10px 0 14px; font-weight: 900; }
+.gift-dlg .shop-lead { margin: 0; }
+.dlg-x { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; background: none; border: none; font-size: 1.2rem; }
+.clues { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; text-align: left; }
+.clues li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.clues li > span:last-child { min-width: 0; }
+.clues .got { background: #fdf3d7; color: #3a2a00; font-weight: 700; }
+.clues .locked { border: 2px dashed rgba(255,255,255,.22); color: var(--muted); }
+.cl-no { flex: none; font-family: var(--display); font-size: 1.1rem; }
+.clues .fresh { animation: clue-flip .7s .15s ease both; }
+@keyframes clue-flip { from { transform: rotateX(90deg); background: var(--gold-hi); } 60% { transform: rotateX(-12deg); } }
+.history li.is-me .h-title { color: var(--gold-hi); }
+
+/* 商場控台 */
+.steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 16px; padding: 0; }
+.steps li { padding: 8px 4px; text-align: center; font-weight: 700; font-size: .9rem; border-radius: 10px; color: var(--muted); background: rgba(0,0,0,.25); }
+.steps .past { color: var(--gold); } .steps .now { background: var(--gold); color: #3a2a00; }
+.price-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 480px) { .price-grid { grid-template-columns: 1fr 1fr; } .head-links { flex-wrap: wrap; justify-content: flex-end; } }
+.card button.big-draw { padding: 14px 28px; font-size: 1.2rem; }
+.card button:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
+.card .inline select { flex: 1; min-width: 0; padding: 10px; font: inherit; color: var(--text); background: #06301f; border: 1px solid var(--line); border-radius: 10px; }
+
+/* 大螢幕：抽順序、選禮物 */
+.scr-ceremony { flex: 1; min-height: 0; }
+.cer { height: 100%; display: flex; gap: 40px; }
+.cer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.cer h2 { margin: 0; font-size: 4rem; font-weight: 900; color: var(--gold-hi); }
+.cer-sub { margin: 4px 0 0; font-size: 1.8rem; color: #dcebe3; }
+.cer-spot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.cer-spot .sprite { --s: 8; }
+.cer-noface { height: 416px; display: grid; place-items: center; font-size: 12rem; }
+.cer-name { margin-top: 18px; padding: 4px 56px; font-size: 5rem; line-height: 1.3; font-weight: 900; color: var(--team-ink, #3a2a00); background: var(--team, var(--gold)); }
+.cer-pos { margin-top: 10px; font-size: 2.8rem; font-weight: 900; color: var(--gold-hi); }
+.cer-spot.spinning .cer-name { opacity: .75; }
+.cer-spot.hit .cer-name { animation: pop .5s cubic-bezier(.3,1.6,.6,1); }
+.cer-order { flex: none; width: 400px; height: 100%; margin: 0; padding: 0; list-style: none; display: grid; grid-template-rows: repeat(var(--n), minmax(0, 72px)); gap: 6px; }
+.cer-order li { display: flex; align-items: center; gap: 16px; padding: 0 18px; font-size: 1.7rem; font-weight: 700; background: var(--card); border-radius: 10px; min-height: 0; }
+.cer-order b { width: 48px; font: 400 1.5rem var(--display); color: var(--gold); }
+.cer-order span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cer-order .empty { background: rgba(0,0,0,.2); } .cer-order .empty b { opacity: .5; }
+.cer-order .past { opacity: .55; }
+.cer-order .now { background: var(--gold); color: #3a2a00; } .cer-order .now b { color: #3a2a00; }
+.cer-row { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; gap: 40px; }
+.cer-picker { --s: 6; }
+.cer-grid { flex: 1; max-width: 1100px; display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 18px 12px; }
+.cer-gift { min-width: 0; --g: 150px; }
+.cer-gift.taken .gbox { filter: grayscale(1) brightness(.55); }
+.cer-reveal .cer-gift.taken .gbox { filter: none; }
+.cer-reveal .cer-gift { --g: 140px; }
+.cer-by { min-height: 1.5em; font-size: 1.7rem; font-weight: 900; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cer-by small { display: block; font-size: 1.3rem; font-weight: 500; line-height: 1.3; color: #dcebe3; }
+.cer-reveal .cer-grid { max-width: 1500px; }
+.pos-col { width: 44px; padding-right: 16px; }
+.give-to { margin: 16px 0 0; padding-top: 14px; text-align: center; border-top: 2px dashed rgba(255,255,255,.2); }
+.give-to b { display: block; font-size: 1.6rem; font-weight: 900; color: var(--gold-hi); }
+
+/* 抽到的人：選號碼視窗 */
+.choose-dlg { width: min(94vw, 440px); outline: none; }
+.choose-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+.choose-grid label { position: relative; min-width: 0; cursor: pointer; }
+.choose-grid input { position: absolute; opacity: 0; }
+.choose-grid label > span { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px; border: 3px solid transparent; border-radius: 14px; }
+.gift-dlg .choose-grid .gbox { --g: min(56px, 15vw); }
+.choose-grid input:checked + span { border-color: var(--gold-hi); background: rgba(247,201,72,.2); }
+.choose-grid input:focus-visible + span { outline: 3px solid #fff; }
+.choose-grid small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; font-weight: 700; }
+.choose-info .shop-lead { margin-bottom: 16px; }
+
+/* 大螢幕：交禮物 */
+.cer-order em { font-style: normal; font-size: 1.3rem; }
+.hand { position: relative; flex: 1; min-height: 0; width: 100%; max-width: 1300px; display: flex; align-items: center; justify-content: space-between; padding: 0 60px; }
+.hand-giver, .hand-to { width: 440px; display: flex; flex-direction: column; align-items: center; }
+.hand .sprite { --s: 8; }
+.hand .cer-name { font-size: 3.6rem; padding: 4px 36px; white-space: nowrap; }
+.hand-giver { animation: hand-in .9s .8s cubic-bezier(.2,.8,.3,1) both; }
+.hand-late { animation: fade .4s 1.2s both; }
+.hand-gift { --g: 190px; position: absolute; left: 50%; top: 50%; margin: -130px 0 0 -95px; animation: hand-gift 2.7s both; }
+.hand-gift:has(+ .back) { margin-top: -270px; }
+.hand-gift.back { margin-top: -60px; animation-name: hand-back; }
+@keyframes hand-in { from { transform: translateX(-700px); opacity: 0; } }
+@keyframes hand-gift {
+  0% { transform: translateX(-190px) scale(0); } 55% { transform: translateX(-190px) scale(0); } 68% { transform: translateX(-190px); }
+  100% { transform: translateX(190px); }
+}
+@keyframes hand-back {
+  0% { transform: translateX(190px) scale(0); } 55% { transform: translateX(190px) scale(0); } 68% { transform: translateX(190px); }
+  100% { transform: translateX(-190px); }
+}

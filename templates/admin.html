@@ -6,6 +6,7 @@
 <header class="row-between">
   <h1>管理後台</h1>
   <div class="head-links">
+    <a href="/admin/shop" class="board-link">🛒 商場</a>
     <a href="/admin/screen" target="_blank" class="board-link">📺 大螢幕</a>
     <a href="/admin/leaderboard" target="_blank" class="board-link">🏆 排行榜</a>
     <form method="post" action="/admin/logout"><button type="submit" class="link">登出</button></form>
@@ -327,11 +328,11 @@
 <section class="card danger-zone">
   <h2>🔄 重新開始</h2>
   <p class="muted small">
-    清空所有輪次、下注與發放紀錄，所有人回到 1000 點。玩家、隊伍與專屬連結會保留，不用重發。<br>
+    清空所有輪次、下注、發放紀錄，以及商場的購買、抽獎和大家寫的禮物線索，所有人回到 1000 點。玩家、隊伍與專屬連結會保留，不用重發。<br>
     執行前會自動備份到 <code>instance/backups/</code>。
   </p>
   <form method="post" action="/admin/reset-game" class="inline"
-        onsubmit="return confirm('確定要重新開始？所有點數與紀錄都會歸零。')">
+        onsubmit="return confirm('確定要重新開始？所有點數與紀錄都會歸零，大家寫的禮物線索也會清空，要重新寫。')">
     <input name="confirm" placeholder="輸入「重新開始」確認" autocomplete="off" required>
     <button type="submit" class="danger">重新開始</button>
   </form>

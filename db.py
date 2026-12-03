@@ -6,6 +6,7 @@
        - 已結算且押錯的 amount
        - 開盤中/已關盤（尚未結算）的 amount   ← 下注當下先扣
        + adjustments 的 delta 總和            ← 主賽獎勵、小遊戲得分等
+       - purchases 的 price 總和              ← 商場買的線索與抽獎券
   作廢的輪次不計入（等於全額退還）。
 """
 
@@ -126,6 +127,38 @@ CREATE TABLE IF NOT EXISTS bets (
     updated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     UNIQUE (user_id, round_id)
 );
+
+-- 商場（見 shop.py）。gifts：每個人準備的交換禮物；no 是對外顯示的隨機編號
+CREATE TABLE IF NOT EXISTS gifts (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id),
+    no          INTEGER NOT NULL UNIQUE,
+    clue1       TEXT NOT NULL,
+    clue2       TEXT NOT NULL,
+    clue3       TEXT NOT NULL
+);
+
+-- 買過的線索與抽獎券；price 是當時付的總價
+CREATE TABLE IF NOT EXISTS purchases (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    kind        TEXT NOT NULL CHECK (kind IN ('clue', 'ticket')),
+    gift_id     INTEGER REFERENCES gifts(user_id),
+    level       INTEGER,
+    qty         INTEGER NOT NULL DEFAULT 1 CHECK (qty > 0),
+    price       INTEGER NOT NULL CHECK (price >= 0),
+    created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (user_id, gift_id, level)
+);
+
+-- 抽到的順位與選到的禮物；swap_with = 最後一位跟第幾順位交換
+CREATE TABLE IF NOT EXISTS picks (
+    pos         INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    gift_id     INTEGER UNIQUE REFERENCES gifts(user_id),
+    swap_with   INTEGER,
+    drawn_at    REAL NOT NULL,
+    announced_at REAL                  -- 主持人按下公布的時間，NULL = 還沒公布
+);
 """
 
 BALANCE_SQL = f"""
@@ -137,7 +170,8 @@ SELECT u.id, u.name, u.token, u.team, u.avatar,
            ELSE 0 END), 0)
        + (SELECT COALESCE(SUM(a.delta), 0) FROM adjustments a WHERE a.user_id = u.id)
        + (SELECT COALESCE(SUM(CASE WHEN c.status = 'done' THEN c.payout - c.bet ELSE -c.bet END), 0)
-          FROM casino c WHERE c.user_id = u.id) AS balance,
+          FROM casino c WHERE c.user_id = u.id)
+       - (SELECT COALESCE(SUM(s.price), 0) FROM purchases s WHERE s.user_id = u.id) AS balance,
        COALESCE(SUM(CASE WHEN r.status IN ('open', 'locked', 'playing')
                          THEN b.amount ELSE 0 END), 0)
        + (SELECT COALESCE(SUM(c.bet), 0) FROM casino c
@@ -181,6 +215,8 @@ def init_db() -> None:
             conn.execute(f"ALTER TABLE rounds ADD COLUMN {col} TEXT")
     if "setting" not in round_cols:      # 主持人開盤時選的關卡數／遊玩時間（NULL = 遊戲預設）
         conn.execute("ALTER TABLE rounds ADD COLUMN setting INTEGER")
+    if "announced_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(picks)")}:
+        conn.execute("ALTER TABLE picks ADD COLUMN announced_at REAL")
     conn.close()
 
 
@@ -720,9 +756,11 @@ def backup(tag: str) -> str:
 
 
 def reset_game() -> str:
-    """清空所有輪次、下注與點數異動（所有人回到初始點數），保留玩家、隊伍與連結。"""
+    """清空所有輪次、下注、點數異動、商場購買與禮物線索（所有人回到初始點數），保留玩家、隊伍與連結。"""
+    import shop
     path = backup("before-reset")
     with write() as conn:
+        shop.reset(conn)
         conn.execute("DELETE FROM adjustments")
         conn.execute("DELETE FROM casino")
         conn.execute("DELETE FROM votes")
@@ -736,10 +774,16 @@ def delete_user(user_id: int) -> str:
     """刪除玩家與其所有下注（每人點數獨立計算，不影響其他玩家）。回傳玩家名字。"""
     with read() as conn:
         user = conn.execute("SELECT name FROM users WHERE id = ?", (user_id,)).fetchone()
+        drawing = conn.execute("SELECT 1 FROM picks").fetchone()
     if user is None:
         raise BetError("找不到這位玩家。")
+    if drawing:
+        raise BetError("已經開始抽禮物，不能刪除玩家。")
     backup("before-delete")
     with write() as conn:
+        # 別人買過他的線索也一起刪掉，等於自動退費
+        conn.execute("DELETE FROM purchases WHERE user_id = ? OR gift_id = ?", (user_id, user_id))
+        conn.execute("DELETE FROM gifts WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM adjustments WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM casino WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM votes WHERE voter_id = ? OR candidate_id = ?", (user_id, user_id))

@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}商場控台{% endblock %}
+{% block app_title %}DS賭場後台{% endblock %}
+{% block content %}
+{% macro step(name, label, cls='primary', ask='') %}
+  <form method="post" action="/admin/shop/step/{{ name }}" {% if ask %}onsubmit="return confirm('{{ ask }}')"{% endif %}>
+    <button type="submit" class="{{ cls }}">{{ label }}</button>
+  </form>
+{% endmacro %}
+{% set filled = rows|selectattr('filled')|list|length %}
+{% set missing = rows|rejectattr('filled')|map(attribute='name')|list %}
+<header class="row-between">
+  <h1>商場控台</h1>
+  <div class="head-links">
+    <a href="/admin" class="board-link">‹ 後台</a>
+    <a href="/admin/screen" target="_blank" class="board-link">📺 大螢幕</a>
+  </div>
+</header>
+
+<ol class="steps">
+  {% set order = ['shop', 'draw', 'reveal'] %}
+  {% set at = order.index(c.stage) if c.stage in order else 3 %}
+  {% for s in ['逛商場', '抽獎選禮物', '總表'] %}<li class="{{ 'now' if loop.index0 == at else ('past' if loop.index0 < at) }}">{{ s }}</li>{% endfor %}
+</ol>
+
+<section class="card">
+  {% if c.stage == 'shop' %}
+    <h2>{{ '🟢 商場營業中' if open else '🔴 商場沒開' }}</h2>
+    <p class="muted">{{ filled }} / {{ rows|length }} 人寫好線索{% if missing %}，還沒寫：{{ missing|join('、') }}{% endif %}</p>
+    <div class="actions">
+      <form method="post" action="/admin/shop/open"><input type="hidden" name="value" value="{{ 0 if open else 1 }}">
+        <button type="submit" class="{{ '' if open else 'primary' }}">{{ '打烊' if open else '開門營業' }}</button></form>
+      {{ step('start-draw', '開始抽獎', 'primary' if open else '',
+              '開始抽獎？抽獎券會停售，之後不能再寫線索。' ~ (' 還有 %d 個人沒寫，不會參加交換。' % missing|length if missing else '')) }}
+    </div>
+  {% elif c.phase in ('idle', 'spin', 'handover') %}
+    {% set wait = c.phase != 'idle' %}
+    <h2>{{ {'idle': '抽下一位', 'spin': '大螢幕開獎中…', 'handover': '大螢幕交禮物中…'}[c.phase] }}</h2>
+    <p class="muted">{% if c.phase == 'spin' %}抽到的人，手機會自動跳出來問他選幾號。
+      {% elif c.picks and not wait %}現場把禮物交給 {{ c.picks[-1].name }} 後，再抽下一位。
+      {% else %}按一次抽一位，大螢幕會播開獎動畫。{% endif %}</p>
+    <div class="actions">
+      {% if c.phase != 'handover' or c.picks|length < c.total %}
+      <form method="post" action="/admin/shop/step/draw"><button type="submit" class="primary big-draw" {{ 'disabled' if wait }}>🎟️ 抽第 {{ c.picks|length + 1 }} 位</button></form>
+      {% endif %}
+      <form method="post" action="/admin/shop/open"><input type="hidden" name="value" value="{{ 0 if open else 1 }}">
+        <button type="submit">{{ '停賣線索' if open else '繼續賣線索' }}</button></form>
+    </div>
+  {% elif c.phase == 'chosen' %}
+    <h2>{{ c.current.name }} 選好了！</h2>
+    <p class="muted">按下公布，大螢幕就會出現禮物主人把禮物交給他的畫面。</p>
+    <div class="actions">
+      <form method="post" action="/admin/shop/step/announce"><button type="submit" class="primary big-draw">🎁 公布</button></form>
+      {{ step('rechoose', '讓他重選', '', '清掉剛剛的選擇，讓他重選？') }}
+    </div>
+  {% elif c.phase == 'choose' %}
+    <h2>第 {{ c.current.pos }} 位：{{ c.current.name }} 選擇中…</h2>
+    <p class="muted">{{ '只剩自己的禮物，他要選前面一位交換。' if c.swap else '他的手機會跳出來問要選幾號。' }}手機有狀況時，可以在這裡代選。</p>
+    <form method="post" action="/admin/shop/{{ 'swap' if c.swap else 'pick' }}" class="inline">
+      <input type="hidden" name="pos" value="{{ c.current.pos }}">
+      {% if c.swap %}
+      <select name="target" required><option value="">選交換對象</option>
+        {% for p in c.picks if p.no %}<option value="{{ p.pos }}">{{ p.name }}（{{ p.no }} 號）</option>{% endfor %}</select>
+      {% else %}
+      <select name="no" required><option value="">選號碼</option>
+        {% for no in gift_nos %}<option value="{{ no }}">{{ no }} 號</option>{% endfor %}</select>
+      {% endif %}
+      <button type="submit">代選</button>
+    </form>
+  {% elif c.phase == 'done' %}
+    <h2>全部公布完了！</h2>
+    <div class="actions">{{ step('reveal', '🎉 大螢幕顯示總表') }}</div>
+  {% elif c.stage == 'reveal' %}
+    <h2>大螢幕正在顯示總表</h2>
+    <div class="actions">{{ step('end', '結束，大螢幕回到排行榜') }}</div>
+  {% else %}
+    <h2>交換禮物結束</h2>
+  {% endif %}
+  {% if c.stage in ('draw', 'reveal') and has_round %}
+    <p class="lose">目前有一輪賭局還沒結束，大螢幕會先顯示賭局。結算或作廢後才會出現這裡的畫面。</p>
+  {% endif %}
+</section>
+
+{% if c.picks %}
+<section class="card">
+  <h2>順序</h2>
+  <table>
+    <tbody>{% for p in c.picks %}
+      <tr><td class="num pos-col">{{ p.pos }}</td><td>{{ p.name }}</td><td>{% if p.no %}{{ p.no }} 號{% endif %}</td>
+      <td class="muted">{% if p.owner %}{{ p.owner }} 準備的{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>價格</h2>
+  <form method="post" action="/admin/shop/prices">
+    <div class="price-grid">
+      {% for k, label in [('clue1', '線索 1'), ('clue2', '線索 2'), ('clue3', '線索 3'), ('ticket', '抽獎券')] %}
+        <label class="field">{{ label }}<input name="{{ k }}" type="number" min="0" step="1" value="{{ prices[k] }}" required></label>
+      {% endfor %}
+    </div>
+    <button type="submit">更新價格</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>大家的狀況</h2>
+  <p class="muted small">這裡不顯示線索內容，也不顯示誰是哪個編號。抽獎券含每人送的 {{ free }} 張。</p>
+  <table>
+    <thead><tr><th>玩家</th><th>線索</th><th class="num">抽獎券</th><th class="num">買過線索</th><th class="num">花費</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr><td>{{ r.name }}{% if r.team %} <span class="team-tag team-{{ r.team }}">{{ TEAMS[r.team] }}</span>{% endif %}</td>
+        <td>{% if r.filled %}✅ 寫好了{% else %}<span class="lose">還沒寫</span>{% endif %}</td>
+        <td class="num">{{ r.bought + free if r.filled else '' }}</td><td class="num">{{ r.clues or '' }}</td><td class="num">{{ r.spent or '' }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+
+{% if c.stage != 'shop' %}
+<section class="card danger-zone">
+  <h2>重新抽獎</h2>
+  <p class="muted small">清掉抽獎和選禮物的結果，回到抽獎之前。買過的券和線索會保留。</p>
+  {{ step('reset-draw', '清除抽獎結果', 'danger', '確定清掉所有抽獎和選禮物的結果？') }}
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const V = {{ version|tojson }};
+  if (location.search) history.replaceState(null, '', '/admin/shop');
+  let dirty = false;
+  document.addEventListener('input', () => dirty = true);
+  setInterval(async () => {
+    try {
+      const r = await fetch('/admin/shop/state', {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+      if (!r.ok || r.redirected) return;
+      const s = await r.json();
+      if (s.v !== V && !dirty) location.reload();
+    } catch (e) {}
+  }, 1500);
+})();
+</script>
+{% endblock %}

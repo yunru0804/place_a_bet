@@ -16,8 +16,11 @@
       {{ round.title }}
     </div>
     <span class="badge {{ round.status }}">{{ {'voting': '🗳️ 投票中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
+  {% elif in_ceremony %}
+    <div class="scr-title">🎁 交換禮物</div>
   {% else %}
     <div class="scr-title">等待下一場…</div>
+    {% if shop_open %}<span class="badge open">🛒 商場營業中</span>{% endif %}
   {% endif %}
 </header>
 
@@ -35,6 +38,10 @@
     {% endif %}
     <div id="live">{% include "_live.html" %}</div>
   </section>
+{% elif in_ceremony %}
+  <section class="scr-ceremony" id="ceremony" data-v="{{ ceremony_v }}">{% include "_ceremony.html" %}</section>
+  {# 抽籤動畫用的名單：先放進頁面，角色圖才會預先載入 #}
+  <div hidden>{% for p in people %}<i class="cand" data-id="{{ p.id }}" data-name="{{ p.name }}" data-team="{{ p.team or '' }}" style="{{ p.vars }}"></i>{% endfor %}</div>
 {% else %}
   <section class="scr-board">
     <h2>🏆 排行榜</h2>
@@ -47,7 +54,8 @@
 <script>
 (() => {
   const H = {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}};
-  const now = {round: {{ (round.id if round else None)|tojson }}, status: {{ (round.status if round else None)|tojson }}, epoch: {{ epoch|tojson }}};
+  const now = {round: {{ (round.id if round else None)|tojson }}, status: {{ (round.status if round else None)|tojson }}, epoch: {{ epoch|tojson }},
+               ceremony: {{ in_ceremony|tojson }}, shop_open: {{ shop_open|tojson }}};
   // 輪次或狀態變了就整頁重畫（比賽進行中不要，比賽結束時擂台自己會重新整理）
   setInterval(async () => {
     if (window.pkLive) return;
@@ -55,7 +63,8 @@
       const r = await fetch('/admin/screen/state', H);
       if (!r.ok || r.redirected) return;
       const s = await r.json();
-      if (['round', 'status', 'epoch'].some(k => s[k] !== now[k])) location.reload();
+      // 儀式中商場開關只影響手機，不用重畫
+      if (['round', 'status', 'epoch', 'ceremony', ...(now.ceremony ? [] : ['shop_open'])].some(k => s[k] !== now[k])) location.reload();
     } catch (e) {}
   }, 2000);
   // 下注狀況、排行榜：只換內容
@@ -68,6 +77,78 @@
   };
   swap('live', '/admin/live', 3000);
   swap('board', '/admin/leaderboard/data', 5000);
+  // ---- 抽順序、選禮物 ----
+  const cer = document.getElementById('ceremony');
+  if (cer) {
+    const cands = [...document.querySelectorAll('.cand')].map(e => ({id: +e.dataset.id, name: e.dataset.name, team: e.dataset.team, vars: e.getAttribute('style')}));
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const face = (p, row) => {
+      const spot = document.getElementById('spot');
+      spot.innerHTML = '';
+      const a = document.createElement('div');
+      if (p.vars) { a.className = 'sprite'; a.setAttribute('style', `${p.vars}; --row: ${row}`); }
+      else { a.className = 'cer-noface'; a.textContent = '🎟️'; }
+      const n = document.createElement('div');
+      n.className = 'cer-name' + (p.team ? ' team-' + p.team : '');
+      n.textContent = p.name;
+      spot.append(a, n);
+    };
+    let spun = 0, busy = false;
+    // 名字越跳越慢，最後停在抽中的人（全長約 5 秒，伺服器 7 秒後才公布到手機）
+    const spin = async s => {
+      const out = new Set(s.gone), pool = cands.filter(p => !out.has(p.id)), win = cands.find(p => p.id === s.uid);
+      if (!win) return;
+      const others = pool.filter(p => p.id !== s.uid);
+      cer.querySelector('.cer-main').innerHTML = `<h2>誰第 ${s.pos} 個選禮物？</h2><p class="cer-sub">${pool.length} 個人還在箱子裡</p><div class="cer-spot" id="spot"></div>`;
+      const spot = document.getElementById('spot');
+      spot.classList.remove('hit'); spot.classList.add('spinning');
+      if (others.length) for (let i = 0, d = 70, t = 0; t < 4300; i++, t += d, d = 70 + 420 * Math.pow(t / 4300, 3)) {
+        const seq = i % 2 && Math.random() < .3 ? win : others[(i * 7 + Math.floor(Math.random() * others.length)) % others.length];
+        face(seq, 6); sfx.play('tick');
+        await wait(d);
+      }
+      face(win, 7);
+      spot.classList.remove('spinning'); spot.classList.add('hit');
+      const pos = document.createElement('div');
+      pos.className = 'cer-pos'; pos.textContent = `第 ${s.pos} 個`;
+      spot.append(pos);
+      sfx.play('jackpot');
+      fx.celebrate(s.pos === 1 ? 'jackpot' : 'small');
+    };
+    // 交禮物：移動由 CSS 播，這裡配音效，禮物到手時兩個人一起歡呼
+    const handover = async () => {
+      sfx.play('flip');
+      await wait(2700);
+      document.querySelectorAll('#hand .sprite').forEach(e => e.style.setProperty('--row', 7));
+      sfx.play('jackpot');
+      fx.celebrate('big');
+    };
+    if (document.getElementById('hand')) handover();
+    const poll = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await fetch('/admin/screen/ceremony', H);
+        if (r.ok && !r.redirected) {
+          const s = await r.json();
+          if (s.spin && s.spin.pos !== spun) {
+            spun = s.spin.pos;
+            await spin(s.spin);
+          } else if (!s.spin && s.v !== cer.dataset.v) {
+            const wasReveal = cer.querySelector('.cer-reveal');
+            cer.innerHTML = s.html;
+            cer.dataset.v = s.v;
+            spun = 0;
+            if (document.getElementById('hand')) await handover();
+            else if (!wasReveal && cer.querySelector('.cer-reveal')) { sfx.play('jackpot'); fx.celebrate('jackpot'); }
+            else sfx.play('blip');
+          }
+        }
+      } catch (e) {}
+      busy = false;
+    };
+    setInterval(poll, 700);
+  }
   // 比賽畫面是照手機尺寸設計的：等比放大塞滿投影畫面
   const fit = document.getElementById('scr-fit'), box = document.getElementById('scr-stage');
   if (fit && box) {
