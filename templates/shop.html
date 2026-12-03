@@ -84,7 +84,7 @@
   <form method="post" action="{{ base }}/pick">
     <div class="choose-grid">
       {% for g in gifts if not g.mine and not g.taken_by %}
-        <label><input type="radio" name="no" value="{{ g.no }}" data-say="就選 {{ g.no }} 號" required><span>{{ gbox(g.no) }}<small class="pips">{% for i in range(3) %}<i class="{{ 'on' if i < g.count }}"></i>{% endfor %}</small></span></label>
+        <label><input type="radio" name="no" value="{{ g.no }}" data-say="就選 {{ g.no }} 號" required><span>{{ gbox(g.no) }}<small class="clue-n{{ ' on' if g.count }}">線索 {{ g.count }}/3</small></span></label>
       {% endfor %}
     </div>
     {% for g in gifts if not g.mine and not g.taken_by %}
@@ -163,7 +163,7 @@
         {{ gbox(g.no) }}
         {% if g.taken_by %}<small>{{ g.taken_by }}</small>
         {% elif g.mine %}<small>我的</small>
-        {% else %}<small class="pips" aria-label="已解鎖 {{ g.count }} 條線索">{% for i in range(3) %}<i class="{{ 'on' if i < g.count }}"></i>{% endfor %}</small>{% endif %}
+        {% else %}<small class="clue-n{{ ' on' if g.count }}">線索 {{ g.count }}/3</small>{% endif %}
       </button>
     {% endfor %}
   </div>

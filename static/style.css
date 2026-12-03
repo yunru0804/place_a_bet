@@ -160,6 +160,8 @@ button { font: inherit; cursor: pointer; color: inherit; }
 /* 選中時右上角打勾（取代原本的 A／B 字母） */
 .card-face { position: relative; }
 .card-face .pick-mark { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; font-size: 1rem; opacity: 0; transform: scale(.6); transition: .15s; }
+/* 勾勾用圖形畫，不用「✓」字元：手機字體會畫成粗細不一的筆跡 */
+.pick-mark::before { content: ""; width: 16px; height: 13px; background: currentColor; clip-path: polygon(0 52%, 17% 31%, 38% 57%, 83% 0, 100% 21%, 38% 100%); }
 .card-face b {
   width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
   font-family: var(--display); font-weight: 400; font-size: 1.6rem;
@@ -822,21 +824,29 @@ body.screen .sfx-toggle { opacity: .5; }
 .screen #shakehint { display: none; }        /* 開香檳：畫面只留兩瓶香檳的狀況 */
 
 /* ============ 娛樂城 ============ */
-/* 主畫面底部選單：排行榜、娛樂城、商場 */
+/* 主畫面底部選單：排行榜、娛樂城、商場、戰績 */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: #04231a; border-top: 2px solid var(--gold-lo);
 }
-.tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 12px;
+.tabbar a, .tabbar button { position: relative; background: none; border: none; display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 12px;
   font-size: .85rem; font-weight: 900; line-height: 1.4; color: var(--gold-hi); text-decoration: none; }
 .tabbar span { font-size: 1.7rem; line-height: 1.2; }
-.tabbar a:active { background: rgba(247,201,72,.18); }
+.tabbar a:active, .tabbar button:active { background: rgba(247,201,72,.18); }
 .tabbar .hot::after { content: ""; position: absolute; top: 4px; left: calc(50% + 14px); width: 12px; height: 12px; border-radius: 50%;
   background: var(--red); border: 2px solid #04231a; }
 body.has-tabbar .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 body.has-tabbar .sfx-toggle { bottom: calc(86px + env(safe-area-inset-bottom)); }
 body.pk-on .tabbar { display: none; }
 body.pk-on.has-tabbar .wrap { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.history-dlg { width: min(92vw, 440px); max-height: 80dvh; padding: 22px 18px; overflow: hidden; color: var(--text);
+  background: linear-gradient(180deg, #0e6b47, #063322); border: 3px solid var(--gold); border-radius: 24px; }
+.history-dlg::backdrop { background: rgba(0,0,0,.7); }
+.history-dlg[open] { display: flex; flex-direction: column; animation: pop .3s cubic-bezier(.3,1.4,.6,1); }
+.history-dlg h2 { text-align: center; font-weight: 900; }
+.history-dlg p { text-align: center; }
+.history-dlg .history { margin: 0; min-height: 0; padding: 4px 16px; overflow: auto; overscroll-behavior: contain; }
+.history-dlg li:first-child { border-top: none; }
 .give-note { display: block; margin: -6px 0 18px; padding: 12px 16px; border-radius: 14px; text-align: center; font-weight: 900; text-decoration: none;
   color: #3a2a00; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
 
@@ -1271,9 +1281,8 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .shelf-item small { max-width: 100%; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; font-weight: 700; }
 .shelf-item.taken .gbox { filter: grayscale(1) brightness(.6); }
 .shelf-item.mine .gbox { opacity: .45; }
-.pips { display: flex; align-items: center; gap: 5px; }
-.pips i { width: 10px; height: 10px; border: 2px solid var(--gold-lo); }
-.pips i.on { background: var(--gold-hi); border-color: var(--gold-hi); }
+.clue-n { color: var(--muted); }                  /* 這個禮物我買了幾條線索；買過的變金色 */
+.clue-n.on { color: var(--gold-hi); }
 
 .gift-dlg {
   width: min(92vw, 400px); max-height: 88dvh; padding: 24px 20px; text-align: center; color: var(--text); overflow: auto;
@@ -1311,13 +1320,10 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .cer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .cer h2 { margin: 0; font-size: 4rem; font-weight: 900; color: var(--gold-hi); }
 .cer-sub { margin: 4px 0 0; font-size: 1.8rem; color: #dcebe3; }
-.cer-spot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.cer-spot .sprite { --s: 8; }
+.cer-box { flex: 1; min-height: 0; width: 100%; overflow: hidden; display: flex; justify-content: center; }
+.cer-box canvas { flex: none; image-rendering: pixelated; }
 .cer-noface { height: 416px; display: grid; place-items: center; font-size: 12rem; }
 .cer-name { margin-top: 18px; padding: 4px 56px; font-size: 5rem; line-height: 1.3; font-weight: 900; color: var(--team-ink, #3a2a00); background: var(--team, var(--gold)); }
-.cer-pos { margin-top: 10px; font-size: 2.8rem; font-weight: 900; color: var(--gold-hi); }
-.cer-spot.spinning .cer-name { opacity: .75; }
-.cer-spot.hit .cer-name { animation: pop .5s cubic-bezier(.3,1.6,.6,1); }
 .cer-order { flex: none; width: 400px; height: 100%; margin: 0; padding: 0; list-style: none; display: grid; grid-template-rows: repeat(var(--n), minmax(0, 72px)); gap: 6px; }
 .cer-order li { display: flex; align-items: center; gap: 16px; padding: 0 18px; font-size: 1.7rem; font-weight: 700; background: var(--card); border-radius: 10px; min-height: 0; }
 .cer-order b { width: 48px; font: 400 1.5rem var(--display); color: var(--gold); }
@@ -1351,23 +1357,50 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .choose-grid small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; font-weight: 700; }
 .choose-info .shop-lead { margin-bottom: 16px; }
 
+/* 大螢幕：抽獎演出（畫布在 _drawshow.html，這裡是字和最後那張大券） */
+.show { position: fixed; inset: 0; z-index: 40; overflow: hidden; text-align: center; transition: opacity .45s; }
+.show.out { opacity: 0; }
+.show canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+.show-no, .show-count, .show-who { position: absolute; left: 50%; opacity: 0; white-space: nowrap; font-weight: 900; color: var(--gold-hi); text-shadow: 0 6px 0 #3d0a1a, 0 0 40px rgba(0,0,0,.8); }
+.show-no { top: 50%; font-size: 13vh; } .show-no b { font: 400 22vh/1 var(--display); vertical-align: -.12em; color: #fff; }
+.show-count { bottom: 2.2vh; transform: translateX(-50%); font-size: 4.4vh; } .show-count b { font: 400 6.4vh/1 var(--display); color: #fff; }
+.show-who { top: 14.5vh; transform: translateX(-50%); font-size: 6.6vh; line-height: 1.3; }
+.show-ticket { position: absolute; left: 50%; top: 52%; width: min(70vw, 112vh); aspect-ratio: 2 / 1; visibility: hidden; transform-style: preserve-3d; will-change: transform; }
+.st-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; container-type: size; filter: drop-shadow(0 18px 0 rgba(0,0,0,.35)); }
+/* 券的形狀：四角缺一格、左右各一個缺口，都是直角，像素感 */
+.st-face::before, .st-face::after { content: ""; position: absolute; inset: 0;
+  clip-path: polygon(2% 0, 98% 0, 98% 4%, 100% 4%, 100% 40%, 98% 40%, 98% 44%, 97% 44%, 97% 56%, 98% 56%, 98% 60%, 100% 60%, 100% 96%, 98% 96%, 98% 100%, 2% 100%, 2% 96%, 0 96%, 0 60%, 2% 60%, 2% 56%, 3% 56%, 3% 44%, 2% 44%, 2% 40%, 0 40%, 0 4%, 2% 4%); }
+.st-face::before { background: linear-gradient(160deg, #fff3b8, #ffd45a 30%, #e0a226 60%, #a8650f); }
+.st-face::after { inset: 14px; }
+.st-back::after, .show:not(.open) .st-front::after { background: repeating-conic-gradient(#a51d31 0 25%, #8c1a2b 0 50%) 0 0 / 48px 48px; }
+.st-face > i { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; font: 400 62cqh/1 var(--display); color: #ffd45a; text-shadow: 0 3cqh 0 #3d0a1a; }
+.show.open .st-front > i, .show:not(.open) .st-hero, .show:not(.open) .st-text { display: none; }      /* 翻面前正面也是「？」，旋轉時才不會先看到名字 */
+.st-front { transform: rotateY(180deg); display: flex; align-items: stretch; }
+.st-front::after { background: linear-gradient(90deg, var(--team, var(--gold)) 0 36%, #3d0a1a 36% 36.6%, #fff6df 36.6%); }
+.st-hero { position: relative; z-index: 1; flex: none; width: 37.4%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 9cqh; }
+.st-text { position: relative; z-index: 1; flex: 1; min-width: 0; padding: 0 5cqw 0 2cqw; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #2a1526; }
+.st-text small { font-size: 8cqh; font-weight: 900; letter-spacing: .3em; margin-right: -.3em; color: #a51d31; }
+.st-text strong { line-height: 1.25; font-weight: 900; white-space: nowrap; }
+.st-text em { margin-top: 3cqh; padding: 1cqh 5cqh; font-style: normal; font-size: 8cqh; font-weight: 900; color: var(--team-ink, #3a2a00); background: var(--team, var(--gold)); }
+.show.won .st-text strong { animation: pop .5s cubic-bezier(.3,1.8,.6,1); }
+
 /* 大螢幕：交禮物 */
 .cer-order em { font-style: normal; font-size: 1.3rem; }
-.hand { position: relative; flex: 1; min-height: 0; width: 100%; max-width: 1300px; display: flex; align-items: center; justify-content: space-between; padding: 0 60px; }
-.hand-giver, .hand-to { width: 440px; display: flex; flex-direction: column; align-items: center; }
-.hand .sprite { --s: 8; }
-.hand .cer-name { font-size: 3.6rem; padding: 4px 36px; white-space: nowrap; }
-.hand-giver { animation: hand-in .9s .8s cubic-bezier(.2,.8,.3,1) both; }
-.hand-late { animation: fade .4s 1.2s both; }
-.hand-gift { --g: 190px; position: absolute; left: 50%; top: 50%; margin: -130px 0 0 -95px; animation: hand-gift 2.7s both; }
-.hand-gift:has(+ .back) { margin-top: -270px; }
-.hand-gift.back { margin-top: -60px; animation-name: hand-back; }
-@keyframes hand-in { from { transform: translateX(-700px); opacity: 0; } }
-@keyframes hand-gift {
-  0% { transform: translateX(-190px) scale(0); } 55% { transform: translateX(-190px) scale(0); } 68% { transform: translateX(-190px); }
-  100% { transform: translateX(190px); }
-}
-@keyframes hand-back {
-  0% { transform: translateX(190px) scale(0); } 55% { transform: translateX(190px) scale(0); } 68% { transform: translateX(190px); }
-  100% { transform: translateX(-190px); }
-}
+.give { --s: 8; }
+.give .g-act { position: absolute; left: 0; top: 0; width: 0; height: 0; visibility: hidden; }
+.give .g-act .sprite { --s: inherit; position: absolute; bottom: calc(var(--s) * -1px); left: calc(var(--fw) * var(--s) / -2); margin: 0; }
+.give .g-act.dark .sprite { filter: brightness(0) drop-shadow(0 0 3px #b9d8ff) drop-shadow(0 0 14px #7fb2ff); }       /* 揭曉前只看得到剪影 */
+.give .g-act .cer-name { position: absolute; left: 0; top: 2vh; margin: 0; transform: translateX(-50%); padding: 0 1.6vw; font-size: 6.4vh; line-height: 1.35; white-space: nowrap; }
+.give .g-act .cer-name.in { animation: g-name .5s cubic-bezier(.3,1.8,.6,1); }
+@keyframes g-name { from { transform: translateX(-50%) scale(.2); } }
+.give .g-gift { position: absolute; left: 0; top: 0; will-change: transform; }
+.give .g-gift .gbox { display: block; filter: drop-shadow(0 8px 0 rgba(16,24,64,.35)); }
+.g-title { position: absolute; left: 50%; top: 2.2vh; transform: translate(-50%, 0); white-space: nowrap; font-size: 6.4vh; font-weight: 900; line-height: 1.2; color: #fff;
+  text-shadow: 0 5px 0 #3d0a1a, 0 0 6px #3d0a1a, 0 0 24px #3d0a1a, 0 0 24px #3d0a1a; }
+.g-title.big { font-size: 7.2vh; color: var(--gold-hi); }
+.g-title.in { animation: g-title .45s cubic-bezier(.3,1.8,.6,1); }
+@keyframes g-title { from { transform: translate(-50%, 0) scale(.5); opacity: 0; } }
+.g-card { position: absolute; left: 50%; top: 54%; opacity: 0; white-space: nowrap; }
+.give .g-card .g-gift { position: static; display: inline-block; --g: 42vh; }
+.give .g-card .g-gift + .g-gift { margin-left: 4vw; }
+.g-card p { margin: 2vh 0 0; font-size: 8vh; font-weight: 900; white-space: nowrap; color: var(--gold-hi); text-shadow: 0 6px 0 #3d0a1a, 0 0 40px rgba(0,0,0,.8); }

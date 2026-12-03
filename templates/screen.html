@@ -55,6 +55,7 @@
 
 {% block scripts %}
 {{ gift_sheet() }}
+{% if in_ceremony %}{% include "_drawshow.html" %}{% endif %}
 <script>
 (() => {
   const H = {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}};
@@ -86,48 +87,20 @@
   if (cer) {
     const cands = [...document.querySelectorAll('.cand')].map(e => ({id: +e.dataset.id, name: e.dataset.name, team: e.dataset.team, vars: e.getAttribute('style')}));
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    const face = (p, row) => {
-      const spot = document.getElementById('spot');
-      spot.innerHTML = '';
-      const a = document.createElement('div');
-      if (p.vars) { a.className = 'sprite'; a.setAttribute('style', `${p.vars}; --row: ${row}`); }
-      else { a.className = 'cer-noface'; a.textContent = '🎟️'; }
-      const n = document.createElement('div');
-      n.className = 'cer-name' + (p.team ? ' team-' + p.team : '');
-      n.textContent = p.name;
-      spot.append(a, n);
-    };
     let spun = 0, busy = false;
-    // 名字越跳越慢，最後停在抽中的人（全長約 5 秒，伺服器 7 秒後才公布到手機）
+    const box = () => { const cv = document.getElementById('boxidle'); if (cv) drawShow.idle(cv); };     // 等主持人抽：箱子自己動
+    box();
+    // 開獎演出（_drawshow.html）。伺服器 DRAW_SECONDS 秒後才公布到手機；中途重新整理就從中間接著播
     const spin = async s => {
-      const out = new Set(s.gone), pool = cands.filter(p => !out.has(p.id)), win = cands.find(p => p.id === s.uid);
-      if (!win) return;
-      const others = pool.filter(p => p.id !== s.uid);
-      cer.querySelector('.cer-main').innerHTML = `<h2>誰第 ${s.pos} 個選禮物？</h2><p class="cer-sub">${pool.length} 個人還在箱子裡</p><div class="cer-spot" id="spot"></div>`;
-      const spot = document.getElementById('spot');
-      spot.classList.remove('hit'); spot.classList.add('spinning');
-      if (others.length) for (let i = 0, d = 70, t = 0; t < 4300; i++, t += d, d = 70 + 420 * Math.pow(t / 4300, 3)) {
-        const seq = i % 2 && Math.random() < .3 ? win : others[(i * 7 + Math.floor(Math.random() * others.length)) % others.length];
-        face(seq, 6); sfx.play('tick');
-        await wait(d);
-      }
-      face(win, 7);
-      spot.classList.remove('spinning'); spot.classList.add('hit');
-      const pos = document.createElement('div');
-      pos.className = 'cer-pos'; pos.textContent = `第 ${s.pos} 個`;
-      spot.append(pos);
-      sfx.play('jackpot');
-      fx.celebrate(s.pos === 1 ? 'jackpot' : 'small');
+      const win = cands.find(p => p.id === s.uid);
+      if (win) await drawShow.play({pos: s.pos, tickets: s.tickets, win, age: s.age > 1.5 ? s.age : 0});
     };
-    // 交禮物：移動由 CSS 播，這裡配音效，禮物到手時兩個人一起歡呼
+    // 交禮物的演出（_drawshow.html），演完停在最後的畫面，直到抽下一位
     const handover = async () => {
-      sfx.play('flip');
-      await wait(2700);
-      document.querySelectorAll('#hand .sprite').forEach(e => e.style.setProperty('--row', 7));
-      sfx.play('jackpot');
-      fx.celebrate('big');
+      const d = JSON.parse(document.getElementById('hand').dataset.give);
+      await drawShow.give({...d, age: d.age > 1.5 ? d.age : 0});
     };
-    if (document.getElementById('hand')) handover();
+    if (document.getElementById('hand')) { busy = true; handover().finally(() => busy = false); }
     const poll = async () => {
       if (busy) return;
       busy = true;
@@ -142,6 +115,8 @@
             const wasReveal = cer.querySelector('.cer-reveal');
             cer.innerHTML = s.html;
             cer.dataset.v = s.v;
+            drawShow.clear();
+            box();
             spun = 0;
             if (document.getElementById('hand')) await handover();
             else if (!wasReveal && cer.querySelector('.cer-reveal')) { sfx.play('jackpot'); fx.celebrate('jackpot'); }

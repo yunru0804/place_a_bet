@@ -72,6 +72,30 @@
     chip:  t => { tone(2400, t, 0.03, {type: 'triangle', vol: 0.06}); tone(3100, t + 0.03, 0.04, {type: 'triangle', vol: 0.05}); },
     roll:  t => { for (let i = 0; i < 3; i++) noise(t + i * 0.05 + Math.random() * 0.02, 0.04, {vol: 0.12, freq: 600 + Math.random() * 600, q: 2}); },
     flip:  t => noise(t, 0.12, {vol: 0.12, freq: 2500, q: 0.6}),
+    // 大螢幕抽獎演出
+    whoosh: t => { noise(t, 0.5, {vol: 0.22, freq: 700, q: 0.5}); noise(t + 0.08, 0.4, {vol: 0.12, freq: 2200, q: 0.5}); },
+    thud:  t => { tone(110, t, 0.22, {vol: 0.35, to: 42}); noise(t, 0.09, {vol: 0.2, freq: 300}); },
+    gong:  t => [196, 294, 392].forEach(f => tone(f, t, 1.1, {type: 'triangle', vol: 0.09})),
+    drumroll: t => { for (let i = 0; i < 74; i++) { const p = i / 74; noise(t + 2.68 * (1 - Math.pow(1 - p, 1.25)), 0.06, {vol: 0.05 + p * 0.2, freq: 190 + p * 260, q: 1.1}); } },
+    inhale: t => { tone(70, t, 0.6, {vol: 0.16, to: 220}); tone(1400, t, 0.6, {vol: 0.03, to: 3600}); },
+    boom:  t => { tone(160, t, 1.1, {vol: 0.5, to: 30}); noise(t, 0.9, {vol: 0.4, freq: 240, q: 0.4}); noise(t, 0.4, {vol: 0.25, freq: 2600, q: 0.4}); },
+    riser: t => { [262, 330, 392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, t + 0.15 + i * 0.14, 0.5, {type: 'triangle', vol: 0.07})); },
+    heart: t => { tone(75, t, 0.14, {vol: 0.45, to: 45}); tone(65, t + 0.17, 0.18, {vol: 0.35, to: 38}); },
+    fanfare: t => {
+      [[523, 0, 0.13], [523, 0.15, 0.13], [523, 0.3, 0.13], [698, 0.45, 0.4], [622, 0.87, 0.2], [698, 1.09, 0.2], [880, 1.31, 1.1]].forEach(([f, d, n]) => {
+        tone(f, t + d, n + 0.08, {type: 'square', vol: 0.06}); tone(f / 2, t + d, n + 0.08, {type: 'sawtooth', vol: 0.045}); tone(f * 1.26, t + d, n + 0.08, {type: 'triangle', vol: 0.07}); });
+      for (let i = 0; i < 16; i++) tone(1800 + Math.random() * 2200, t + 1.3 + i * 0.07, 0.1, {vol: 0.035});
+    },
+    drums: t => { for (let i = 0; i < 44; i++) { const p = i / 44; noise(t + 1.7 * (1 - Math.pow(1 - p, 1.2)), 0.06, {vol: 0.05 + p * 0.18, freq: 190 + p * 240, q: 1.1}); } },
+    sparkle: t => { for (let i = 0; i < 18; i++) tone(1200 + i * 130 + Math.random() * 200, t + i * 0.07, 0.16, {vol: 0.05}); },
+    bells: t => { for (let i = 0; i < 12; i++) for (const f of [4200, 5300, 6400]) tone(f + Math.random() * 120, t + i * 0.14, 0.07, {vol: i % 2 ? 0.018 : 0.035}); },
+    jingle: t => {                                               // Jingle Bells 開頭＋雪橇鈴
+      const n = 0.19;
+      [[659, 0, 1], [659, 1, 1], [659, 2, 2], [659, 4, 1], [659, 5, 1], [659, 6, 2], [659, 8, 1], [784, 9, 1], [523, 10, 1.5], [587, 11.5, 0.5], [659, 12, 4]].forEach(([f, b, d]) => {
+        tone(f, t + b * n, d * n + 0.12, {type: 'triangle', vol: 0.17}); tone(f * 2, t + b * n, d * n + 0.25, {vol: 0.08}); tone(f / 2, t + b * n, d * n, {type: 'square', vol: 0.03}); });
+      for (let i = 0; i < 16; i++) for (const f of [4300, 5600]) tone(f, t + i * n, 0.06, {vol: i % 2 ? 0.014 : 0.03});
+    },
+    cheer: t => { for (let i = 0; i < 26; i++) noise(t + i * 0.09 + Math.random() * 0.05, 0.35, {vol: 0.05 * (1 - i / 32), freq: 900 + Math.random() * 1500, q: 0.9}); },
     pop:   t => { noise(t, 0.08, {vol: 0.25, freq: 500, q: 0.7}); tone(600, t, 0.12, {type: 'sine', vol: 0.15, to: 1400}); },
   };
   const MIN_GAP = {tick: 40, tap: 35, fizz: 60, roll: 60};

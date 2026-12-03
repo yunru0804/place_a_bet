@@ -224,6 +224,7 @@
     prev = st; st = m; recvAt = performance.now();
     if (!prev) {
       window.pkLive = true;              // 告訴頁面輪詢：比賽中不要重新整理
+      document.querySelectorAll('dialog[open]').forEach(d => d.close());   // 開著戰績時比賽開始：關掉，才按得到按鈕
       document.body.classList.add('pk-on');  // 比賽中隱藏其他區塊，擂台佔滿畫面
       window.scrollTo(0, 0);
       document.querySelectorAll('.badge.locked').forEach(b => { b.className = 'badge playing'; b.textContent = '⚡ 比賽中'; });

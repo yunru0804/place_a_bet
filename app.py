@@ -1,6 +1,7 @@
 import asyncio
 import os
 import secrets
+import time
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -509,8 +510,10 @@ def _ceremony_ctx(conn) -> dict:
             t = c["picks"][last["swap_with"] - 1]
             giver, back = t["user_id"], t["no"]
         hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back,
-                "owner": last["owner"]}
-    return {"c": c, "in_ceremony": c["stage"] in shop.CEREMONY, "shop_open": shop.is_open(conn), "hand": hand,
+                "owner": last["owner"], "age": max(0.0, time.time() - last["announced_at"])}
+    gone = {p["user_id"] for p in (c["picks"][:-1] if c["phase"] == "spin" else c["picks"])}
+    box = [shop.tickets(conn, uid) for uid in people if uid not in gone]     # 箱子裡還有幾個人的券
+    return {"c": c, "box_people": len(box), "box_tickets": sum(box), "in_ceremony": c["stage"] in shop.CEREMONY, "shop_open": shop.is_open(conn), "hand": hand,
             "people": list(people.values()), "gift_nos": [g["no"] for g in shop.gifts_for(conn, 0)],
             "ceremony_v": "|".join(map(str, (c["stage"], "shown" if hand else c["phase"], len(c["picks"]), c["total"],
                                               db.get_epoch(conn))))}
@@ -524,7 +527,8 @@ def admin_screen_ceremony(request: Request):
         ctx = _ceremony_ctx(conn)
     spin, picks = None, ctx["c"]["picks"]
     if ctx["c"]["phase"] == "spin":
-        spin = {"pos": picks[-1]["pos"], "uid": picks[-1]["user_id"], "gone": [p["user_id"] for p in picks[:-1]]}
+        spin = {"pos": picks[-1]["pos"], "uid": picks[-1]["user_id"], "tickets": ctx["box_tickets"],
+                "age": max(0.0, time.time() - picks[-1]["drawn_at"])}
     return JSONResponse({"v": ctx["ceremony_v"], "spin": spin,
                          "html": templates.get_template("_ceremony.html").render(ctx)})
 
