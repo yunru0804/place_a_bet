@@ -258,23 +258,6 @@ button { font: inherit; cursor: pointer; color: inherit; }
 }
 @keyframes flicker { 0%, 18%, 22%, 62%, 64%, 100% { opacity: 1; } 20%, 63% { opacity: .35; } }
 
-.wheel-wrap { text-align: center; padding: 6px 0 4px; }
-.wheel-wrap p { margin: 6px 0 0; }
-.wheel {
-  position: relative; width: 150px; height: 150px; margin: 6px auto 14px; border-radius: 50%;
-  background:
-    radial-gradient(circle, #0e6b47 0 22%, var(--gold) 23% 25%, transparent 26%),
-    repeating-conic-gradient(var(--red) 0 10deg, var(--black) 10deg 20deg);
-  border: 6px solid var(--gold-lo);
-  box-shadow: 0 0 0 3px var(--gold), 0 0 30px rgba(247,201,72,.35), inset 0 0 20px rgba(0,0,0,.5);
-  animation: spin 3s linear infinite;
-}
-.wheel .ball {
-  position: absolute; top: 10px; left: 50%; width: 12px; height: 12px; margin-left: -6px;
-  border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
 /* ============ 戰績 ============ */
 .history { margin-bottom: 18px; padding: 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
 .history h3 { font-family: var(--display); font-weight: 400; color: var(--gold); letter-spacing: .05em; }
@@ -485,6 +468,9 @@ body[class*="team-"] .marquee .name { text-shadow: 0 0 10px rgba(255,255,255,.55
 .add-player select { width: auto; }
 .plist { list-style: none; margin: 0; padding: 0; }
 .plist li { padding: 10px 0 10px 12px; border-bottom: 1px solid rgba(255,255,255,.08); border-left: 4px solid var(--team, transparent); }
+.plist .plist-team { margin-top: 16px; padding: 8px 12px; border: none; border-radius: 10px 10px 0 0; font-size: .85rem; font-weight: 700;
+  color: var(--team-ink, var(--text)); background: var(--team, rgba(255,255,255,.12)); }
+.plist-team b { margin-right: 8px; font-size: 1.05rem; font-weight: 900; }
 .prow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .prow + .prow { margin-top: 6px; }
 .pname { font-weight: 900; }
@@ -776,7 +762,8 @@ body.pk-on .vs { margin: 2px 0; font-size: .9rem; }
 body.pk-on .arena-head { margin-bottom: 8px; }
 
 /* 後台：開盤種類切換 */
-.kind-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.kind-switch i { display: block; font-style: normal; font-size: 1.7rem; line-height: 1.3; }
+.kind-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .kind-switch input { position: absolute; opacity: 0; }
 .kind-switch span {
   display: block; padding: 10px; border-radius: 12px; text-align: center; font-weight: 900; cursor: pointer;

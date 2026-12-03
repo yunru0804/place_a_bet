@@ -553,7 +553,7 @@ def admin_screen_draw(request: Request):
 
 def _opt_teams(conn, rnd) -> dict:
     """每個選項對應的隊伍（顯示顏色用，不再顯示 A／B）：
-    團體賽用兩隊；PK 用兩位選手自己的隊；一般下注盤看選項文字裡有沒有隊名。"""
+    團體賽用兩隊；PK 用兩位選手自己的隊。"""
     out = {"A": None, "B": None}
     if rnd is None:
         return out
@@ -562,11 +562,7 @@ def _opt_teams(conn, rnd) -> dict:
     for side in "AB":
         pid = rnd[f"player_{side.lower()}"]
         u = db.get_user(conn, pid) if pid else None
-        if u and u["team"]:
-            out[side] = u["team"]
-        else:
-            label = rnd[f"option_{side.lower()}"] or ""
-            out[side] = next((k for k, v in db.TEAMS.items() if v in label), None)
+        out[side] = u["team"] if u else None
     return out
 
 
@@ -654,12 +650,11 @@ def _admin_action(request: Request, fn, *args, ok: str):
 
 
 @app.post("/admin/rounds")
-def admin_create_round(request: Request, title: str = Form(""), kind: str = Form("normal"),
-                       option_a: str = Form(""), option_b: str = Form(""), game: str = Form(""),
+def admin_create_round(request: Request, kind: str = Form("pk"), game: str = Form(""),
                        team_a: str = Form(""), team_b: str = Form(""), setting: str = Form("")):
     ok = {"pk": "PK 盤已建立，按「抽籤」抽出兩位選手。", "team": "團體賽已建立，準備好就按「開始」。",
-          "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已開盤。")
-    return _admin_action(request, db.create_round, title, option_a, option_b, kind,
+          "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已建立。")
+    return _admin_action(request, db.create_round, kind,
                          game or None, team_a or None, team_b or None, setting.strip() or None, ok=ok)
 
 

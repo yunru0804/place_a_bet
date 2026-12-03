@@ -77,8 +77,7 @@
   <a class="give-note" href="/p/{{ user.token }}/shop">🎁 你準備的禮物，請交給 {{ shop.give_to }}</a>
 {% endif %}
 
-{% set pk = round and round.kind == 'pk' %}
-{% if eliminated and not pk %}
+{% if eliminated and not round %}
   <section class="table-card state-card">
     <div class="gameover">GAME OVER</div>
     <p>你的籌碼用完了<br>隊伍贏得主賽就能復活！💪</p>
@@ -96,10 +95,10 @@
   <section class="table-card">
     <div class="round-head">
       <span class="badge {{ round.status }}">{{ badges[round.status] }}</span>
-      <span class="round-no">{% if pk %}<span class="pk-tag">{{ '全員' if is_solo else ('團體' if is_team else 'PK') }}</span> {% endif %}ROUND {{ round.id }}</span>
+      <span class="round-no"><span class="pk-tag">{{ '全員' if is_solo else ('團體' if is_team else 'PK') }}</span> ROUND {{ round.id }}</span>
     </div>
     <h2 class="question">{{ round.title }}</h2>
-    {% if pk %}<p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>{% endif %}
+    <p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>
 
     {% if round.status == 'voting' %}
       <div class="draw-wait"><span aria-hidden="true">🎡</span><b>看大螢幕！</b>輪盤會抽出 2 位 PK 選手</div>
@@ -116,13 +115,7 @@
         {% endif %}
       {% endif %}
 
-      {# 每個選項對應的隊伍：PK 用選手自己的隊伍；一般下注盤看選項文字裡有沒有隊伍名稱 #}
-      {% set opt_team = {} %}
-      {% for s, label, p in [('A', round.option_a, pk_a), ('B', round.option_b, pk_b)] %}
-        {% set ns = namespace(t=(p.team if p and p.team else None)) %}
-        {% if not ns.t %}{% for k, v in TEAMS.items() %}{% if not ns.t and v in (label or '') %}{% set ns.t = k %}{% endif %}{% endfor %}{% endif %}
-        {% set _ = opt_team.update({s: ns.t}) %}
-      {% endfor %}
+      {% set opt_team = {'A': pk_a.team if pk_a else None, 'B': pk_b.team if pk_b else None} %}
 
       {% if bet %}
         <div class="ticket">
@@ -180,7 +173,7 @@
           <p class="hint">最少押 {{ min_bet }} 點，開盤期間可以隨時修改</p>
         </form>
 
-      {% elif pk and round.game == 'live' %}
+      {% elif round.game == 'live' %}
         <div class="live-vs">
           <div class="live-name {{ 'team-bg team-' ~ pk_a.team if pk_a and pk_a.team else 'side-a-bg' }}">{{ round.option_a }}</div>
           <div class="vs">VS</div>
@@ -188,16 +181,9 @@
           <p class="muted">{{ '上場吧！💪' if my_side else '現場對決中，等待主持人公布結果…' }}</p>
         </div>
 
-      {% elif pk %}
+      {% else %}
         {% set ws_query = user.token %}{% set desc_shown = True %}
         {% include "_pk_arena.html" %}
-
-      {% else %}
-        <div class="wheel-wrap">
-          <div class="wheel" aria-hidden="true"><div class="ball"></div></div>
-          <p><b>等待開獎…</b></p>
-          <p class="muted">{{ '祝你好運 🍀' if bet else '本輪你沒有下注' }}</p>
-        </div>
       {% endif %}
     {% endif %}
   </section>
@@ -215,7 +201,7 @@
       <span class="h-res {{ 'win' if h.delta > 0 else 'lose' }}">{{ '+' if h.delta > 0 }}{{ h.delta }}</span>
     {% else %}
       <span class="h-round">#{{ h.id }}</span>
-      <span class="h-title">{{ h.title }}<small>押 {{ h.choice }} · {{ h.amount }}</small></span>
+      <span class="h-title">{{ h.title }}<small>押 {{ h.option_a if h.choice == 'A' else h.option_b }} · {{ h.amount }}</small></span>
       {% if h.status == 'void' %}<span class="h-res void">退還</span>
       {% elif h.choice == h.result %}<span class="h-res win">+{{ h.amount }}</span>
       {% else %}<span class="h-res lose">-{{ h.amount }}</span>{% endif %}
@@ -259,12 +245,12 @@
         <div class="result-emoji">🎉</div>
         <div class="result-title win">你贏了！</div>
         <div class="result-amt win">+{{ h.amount }}</div>
-        <div class="result-sub">答案是 {{ h.result }}（{{ h.option_a if h.result == 'A' else h.option_b }}）</div>
+        <div class="result-sub">{{ h.option_a if h.result == 'A' else h.option_b }} 獲勝</div>
       {% else %}
         <div class="result-emoji">💸</div>
         <div class="result-title lose">差一點…</div>
         <div class="result-amt lose">-{{ h.amount }}</div>
-        <div class="result-sub">答案是 {{ h.result }}（{{ h.option_a if h.result == 'A' else h.option_b }}）</div>
+        <div class="result-sub">{{ h.option_a if h.result == 'A' else h.option_b }} 獲勝</div>
       {% endif %}
       <button type="button" class="gold-btn" id="result-close">繼續</button>
     </div>

@@ -62,9 +62,9 @@ CREATE TABLE IF NOT EXISTS adjustments (
 );
 CREATE INDEX IF NOT EXISTS adjustments_user ON adjustments (user_id);
 
--- kind: normal = 一般 A/B 盤；pk = 輪盤抽 2 人 → 下注 → 連打對決 → 自動結算
+-- kind: pk = 輪盤抽 2 人 → 下注 → 連打對決 → 自動結算
 -- status 流程：
---   normal: open → locked → settled
+--   （normal 是以前的一般盤，已經拿掉，只有舊資料庫可能還有紀錄）
 --   pk:     voting → open → locked → playing → settled
 --   任一未結算狀態都可 → void（全額退還）
 CREATE TABLE IF NOT EXISTS rounds (
@@ -466,10 +466,8 @@ def _game_setting(game: str, value) -> tuple[int | None, str]:
     return value, " · " + spec.setting_text(value)
 
 
-def create_round(title: str, option_a: str, option_b: str, kind: str = "normal",
-                 game: str | None = None, team_a: str | None = None, team_b: str | None = None,
+def create_round(kind: str, game: str | None = None, team_a: str | None = None, team_b: str | None = None,
                  setting=None) -> None:
-    title, option_a, option_b = title.strip(), option_a.strip(), option_b.strip()
     pk_games, team_games, solo_games = _catalog("PK_GAMES"), _catalog("TEAM_GAMES"), _catalog("SOLO_GAMES")
     if kind == "solo":
         game = game or next(iter(solo_games), None)
@@ -508,11 +506,6 @@ def create_round(title: str, option_a: str, option_b: str, kind: str = "normal",
             if len(users(conn)) < 2:
                 raise BetError("至少要有 2 位玩家才能 PK。")
         status = "voting"
-    elif kind == "normal":
-        if not (title and option_a and option_b):
-            raise BetError("題目與兩個選項都必須填寫。")
-        status = "open"
-        game = team_a = team_b = setting = None
     else:
         raise BetError("盤的種類不正確。")
     with write() as conn:

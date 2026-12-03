@@ -7,13 +7,13 @@
 {% block content %}
 {% include "_sfx.html" %}
 {% include "_fx.html" %}
-{% set arena = round and round.kind == 'pk' and round.game != 'live' and round.status in ('locked', 'playing') %}
+{% set arena = round and round.game != 'live' and round.status in ('locked', 'playing') %}
 
 <header class="scr-top">
   <div class="scr-brand">DS科大賭場</div>
   {% if round %}
     <div class="scr-title">
-      {% if round.kind == 'pk' %}<span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>{% endif %}
+      <span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>
       {{ round.title }}
     </div>
     <span class="badge {{ round.status }}">{{ {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
@@ -36,7 +36,7 @@
   {% include "_pkdraw.html" %}
 {% elif round %}
   <section class="scr-live">
-    {% if round.kind == 'pk' and pk_a and pk_b %}
+    {% if pk_a and pk_b %}
       <div class="scr-vs"><span>{{ pk_a.name }}</span><b>VS</b><span>{{ pk_b.name }}</span></div>
     {% endif %}
     <div id="live">{% include "_live.html" %}</div>
