@@ -13,6 +13,7 @@
 import os
 import secrets
 import sqlite3
+import time
 from contextlib import contextmanager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS adjustments (
 );
 CREATE INDEX IF NOT EXISTS adjustments_user ON adjustments (user_id);
 
--- kind: normal = 一般 A/B 盤；pk = 投票選 2 人 → 下注 → 連打對決 → 自動結算
+-- kind: normal = 一般 A/B 盤；pk = 輪盤抽 2 人 → 下注 → 連打對決 → 自動結算
 -- status 流程：
 --   normal: open → locked → settled
 --   pk:     voting → open → locked → playing → settled
@@ -88,7 +89,7 @@ CREATE TABLE IF NOT EXISTS rounds (
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_round
     ON rounds ((1)) WHERE status IN ('voting', 'open', 'locked', 'playing');
 
--- PK 盤投票：一人一票（可改票）
+-- 舊版 PK 盤的投票（現在改用輪盤抽籤，表留著給舊資料庫）
 CREATE TABLE IF NOT EXISTS votes (
     round_id     INTEGER NOT NULL,
     voter_id     INTEGER NOT NULL,
@@ -298,20 +299,19 @@ def active_round(conn):
     ).fetchone()
 
 
-def get_vote(conn, round_id: int, voter_id: int):
-    return conn.execute("SELECT candidate_id FROM votes WHERE round_id = ? AND voter_id = ?",
-                        (round_id, voter_id)).fetchone()
+# PK 盤抽籤：status 沿用 'voting'（舊資料庫的欄位限制），意思是「抽籤中」。
+# 抽中的兩人先記在 player_a / player_b，大螢幕的輪盤轉完（DRAW_SECONDS）主持人才看得到，確認後再開放下注。
+DRAW_SECONDS = 14
 
 
-def vote_tally(conn, round_id: int):
-    """所有玩家與得票數（得票多的在前）。voted = 這個人自己投過票沒。"""
-    return conn.execute(
-        """SELECT u.id, u.name, u.team,
-                  (SELECT COUNT(*) FROM votes v WHERE v.round_id = ? AND v.candidate_id = u.id) AS votes,
-                  EXISTS (SELECT 1 FROM votes v WHERE v.round_id = ? AND v.voter_id = u.id) AS voted
-           FROM users u ORDER BY votes DESC, u.name""",
-        (round_id, round_id),
-    ).fetchall()
+def pk_draw(conn, rnd) -> dict | None:
+    """這一輪的抽籤：n（第幾次抽的代號，重抽會變）、age（抽了幾秒）、done（輪盤轉完了沒）。還沒抽回傳 None。"""
+    if rnd is None or rnd["status"] != "voting" or not rnd["player_a"]:
+        return None
+    row = conn.execute("SELECT value FROM meta WHERE key = 'pk_draw'").fetchone()
+    n, at = row["value"].split("|") if row else ("", "0")
+    age = max(0.0, time.time() - float(at))
+    return {"n": n, "age": age, "left": max(0.0, DRAW_SECONDS - age), "done": age >= DRAW_SECONDS}
 
 
 def get_round(conn, round_id: int):
@@ -482,7 +482,7 @@ def create_round(title: str, option_a: str, option_b: str, kind: str = "normal",
         title = solo_games[game][0] + suffix
         option_a = option_b = "全員"
         team_a = team_b = None
-        kind, status = "pk", "locked"   # 全員賽不投票、不下注，直接等主持人開始
+        kind, status = "pk", "locked"   # 全員賽不抽籤、不下注，直接等主持人開始
     elif kind == "team":
         game = game or next(iter(team_games), None)
         if game not in team_games:
@@ -496,14 +496,17 @@ def create_round(title: str, option_a: str, option_b: str, kind: str = "normal",
         option_a, option_b = TEAMS[team_a], TEAMS[team_b]
         setting, suffix = _game_setting(game, setting)
         title = f"{team_games[game][0]}：{option_a} vs {option_b}{suffix}"
-        kind, status = "pk", "locked"   # 團體賽不投票、不下注，直接等主持人開始
+        kind, status = "pk", "locked"   # 團體賽不抽籤、不下注，直接等主持人開始
     elif kind == "pk":
         team_a = team_b = None
         if game not in pk_games:
             raise BetError("請選擇 PK 遊戲。")
         setting, suffix = _game_setting(game, setting)
         title = pk_games[game][0] + suffix     # 題目就是遊戲名稱（加上本場的關卡數／時間）
-        option_a = option_b = ""       # 投票結束後才會填入兩位選手的名字
+        option_a = option_b = ""       # 抽籤後才會填入兩位選手的名字
+        with read() as conn:
+            if len(users(conn)) < 2:
+                raise BetError("至少要有 2 位玩家才能 PK。")
         status = "voting"
     elif kind == "normal":
         if not (title and option_a and option_b):
@@ -522,42 +525,37 @@ def create_round(title: str, option_a: str, option_b: str, kind: str = "normal",
         )
 
 
-def cast_vote(voter_id: int, candidate_id: int) -> str:
-    with write() as conn:
-        rnd = active_round(conn)
-        if rnd is None or rnd["status"] != "voting":
-            raise BetError("目前不是投票時間。")
-        if candidate_id == voter_id:
-            raise BetError("不能投給自己。")
-        cand = conn.execute("SELECT name FROM users WHERE id = ?", (candidate_id,)).fetchone()
-        if cand is None:
-            raise BetError("找不到這位玩家。")
-        conn.execute(
-            """INSERT INTO votes (round_id, voter_id, candidate_id) VALUES (?, ?, ?)
-               ON CONFLICT (round_id, voter_id) DO UPDATE SET candidate_id = excluded.candidate_id""",
-            (rnd["id"], voter_id, candidate_id),
-        )
-        return f"已投給「{cand['name']}」。"
-
-
-def close_voting(round_id: int) -> tuple[str, str]:
-    """票數最高的兩人進 PK（同票隨機抽）。回傳 (A 名字, B 名字)。"""
-    import random
+def draw_pk(round_id: int) -> None:
+    """從所有玩家隨機抽兩位（機率一樣，同隊也可以）。輪盤轉完後可以重抽。"""
     with write() as conn:
         rnd = get_round(conn, round_id)
         if rnd is None or rnd["status"] != "voting":
-            raise BetError("這一輪不是投票中。")
-        tally = vote_tally(conn, round_id)
-        if len(tally) < 2:
+            raise BetError("這一輪不是抽籤中。")
+        d = pk_draw(conn, rnd)
+        if d and not d["done"]:
+            raise BetError("輪盤還在轉，等一下。")
+        everyone = users(conn)
+        if len(everyone) < 2:
             raise BetError("至少要有 2 位玩家才能 PK。")
-        ranked = sorted(tally, key=lambda r: (-r["votes"], random.random()))
-        a, b = ranked[0], ranked[1]
-        conn.execute(
-            """UPDATE rounds SET status = 'open', player_a = ?, player_b = ?, option_a = ?, option_b = ?
-               WHERE id = ?""",
-            (a["id"], b["id"], a["name"], b["name"], round_id),
-        )
-        return a["name"], b["name"]
+        a, b = secrets.SystemRandom().sample(list(everyone), 2)
+        conn.execute("UPDATE rounds SET player_a = ?, player_b = ?, option_a = ?, option_b = ? WHERE id = ?",
+                     (a["id"], b["id"], a["name"], b["name"], round_id))
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('pk_draw', ?)",
+                     (f"{secrets.token_hex(4)}|{time.time()}",))
+
+
+def open_pk(round_id: int) -> None:
+    """抽完籤，開放下注。"""
+    with write() as conn:
+        rnd = get_round(conn, round_id)
+        d = pk_draw(conn, rnd)
+        if d is None:
+            raise BetError("還沒抽出選手。")
+        if not d["done"]:
+            raise BetError("輪盤還在轉，等一下。")
+        if not (get_user(conn, rnd["player_a"]) and get_user(conn, rnd["player_b"])):
+            raise BetError("抽到的玩家已經被刪除，請重抽。")
+        conn.execute("UPDATE rounds SET status = 'open' WHERE id = ?", (round_id,))
 
 
 def start_pk(round_id: int):

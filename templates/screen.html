@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_gift.html" import gift_sheet %}
 {# 投影用大螢幕（電腦接投影機）。不考慮手機排版。 #}
 {% block title %}大螢幕{% endblock %}
 {% block app_title %}DS賭場大螢幕{% endblock %}
@@ -15,7 +16,7 @@
       {% if round.kind == 'pk' %}<span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>{% endif %}
       {{ round.title }}
     </div>
-    <span class="badge {{ round.status }}">{{ {'voting': '🗳️ 投票中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
+    <span class="badge {{ round.status }}">{{ {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
   {% elif in_ceremony %}
     <div class="scr-title">🎁 交換禮物</div>
   {% else %}
@@ -26,11 +27,13 @@
 
 {% if arena %}
   <section class="scr-stage" id="scr-stage">
-    <div class="scr-fit{{ ' wide' if round.team_a }}" id="scr-fit">
+    <div class="scr-fit{{ ' wide' if round.team_a else ' solo' if round.game in SOLO_GAMES }}" id="scr-fit">
       {% set ws_query = '' %}{% set my_side = None %}
       {% include "_pk_arena.html" %}
     </div>
   </section>
+{% elif round and round.status == 'voting' %}
+  {% include "_pkdraw.html" %}
 {% elif round %}
   <section class="scr-live">
     {% if round.kind == 'pk' and pk_a and pk_b %}
@@ -51,6 +54,7 @@
 {% endblock %}
 
 {% block scripts %}
+{{ gift_sheet() }}
 <script>
 (() => {
   const H = {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}};
@@ -153,9 +157,13 @@
   const fit = document.getElementById('scr-fit'), box = document.getElementById('scr-stage');
   if (fit && box) {
     const resize = () => {
+      const solo = fit.classList.contains('solo');
       fit.style.zoom = 1;
+      fit.style.width = '';
       const z = Math.min(box.clientWidth / fit.offsetWidth, box.clientHeight / fit.offsetHeight);
-      fit.style.zoom = Math.max(1, Math.min(3, z * 0.98)).toFixed(3);
+      const zoom = Math.max(solo ? .5 : 1, Math.min(3, z * 0.98));
+      if (solo) fit.style.width = Math.floor(box.clientWidth / zoom) + 'px';   // 全員賽：高度不夠而縮小時，也撐滿整個寬度
+      fit.style.zoom = zoom.toFixed(3);
     };
     new ResizeObserver(resize).observe(box);
     new MutationObserver(() => requestAnimationFrame(resize)).observe(fit, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_gift.html" import gbox %}
+{% from "_gift.html" import gbox, gift_sheet %}
 {% block title %}{{ user.name }} · 商場{% endblock %}
 {% block manifest %}<link rel="manifest" href="/p/{{ user.token }}/manifest.webmanifest" crossorigin="use-credentials">{% endblock %}
 {% block body_class %}player shop-page{% if user.team %} team-{{ user.team }}{% endif %}{% endblock %}
@@ -211,6 +211,7 @@
 {% endblock %}
 
 {% block scripts %}
+{{ gift_sheet() }}
 <script>
 (() => {
   const V = {{ version | tojson }}, BASE = {{ base | tojson }}, FRESH = {{ fresh | tojson }}, BAL = {{ user.balance }};
@@ -276,7 +277,7 @@
   }
 
   // 自動更新：正在打字或看禮物時先不打斷，輪到選禮物時例外
-  const ALERT = {voting: '🗳️ PK 投票開始了！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
   let dirty = false;
   if (form) form.addEventListener('input', () => dirty = true);
   const check = async () => {

@@ -476,6 +476,7 @@ class VoiceGame(SoloGame):
       $('vomsg').textContent = voMsg;
       $('vobtns').innerHTML = btns;
       $('vorank').innerHTML = rank;
+      $('vorank').style.setProperty('--rows', Math.max(4, Math.ceil((s.ranking || []).length / 2)));   // 大螢幕排兩欄
     },
     tick(now) {
       if (!voRec) return;

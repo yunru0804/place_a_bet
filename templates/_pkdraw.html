@@ -1,0 +1,101 @@
+{# 大螢幕：PK 抽籤。輪盤轉兩次，各抽一位。需要：wheel（所有玩家的 id、name、team、vars） #}
+<section class="draw" id="draw">
+  <div class="draw-wheel"><div class="vo-pointer">▼</div><div class="vo-wheel idle" id="dwheel"></div></div>
+  <div class="draw-side">
+    <h2 id="dtitle">誰要上場 PK？</h2>
+    <div class="draw-slots">
+      <div class="draw-slot" id="slot0"><b class="draw-q">?</b></div>
+      <div class="draw-vs">VS</div>
+      <div class="draw-slot" id="slot1"><b class="draw-q">?</b></div>
+    </div>
+  </div>
+  {# 角色圖先放進頁面才會預先載入 #}
+  <div hidden>{% for p in wheel %}<i class="dcand" data-id="{{ p.id }}" data-name="{{ p.name }}" data-team="{{ p.team or '' }}" style="{{ p.vars }}"></i>{% endfor %}</div>
+</section>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = id => document.getElementById(id);
+  const all = [...document.querySelectorAll('.dcand')].map(e => ({id: +e.dataset.id, name: e.dataset.name, team: e.dataset.team, vars: e.getAttribute('style')}));
+  const COLOR = {red: '#ef4444', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6'}, LINE = '#04231a';
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const wheel = $('dwheel');
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  // 每個人一格，顏色是自己隊伍的顏色
+  const paint = list => {
+    const seg = 360 / list.length;
+    wheel.style.transition = 'none'; wheel.style.transform = 'rotate(0deg)';
+    wheel.style.background = `conic-gradient(${list.map((p, i) =>
+      `${COLOR[p.team] || '#8a94a6'} ${i * seg}deg ${(i + 1) * seg - .7}deg, ${LINE} ${(i + 1) * seg - .7}deg ${(i + 1) * seg}deg`).join(',')})`;
+    wheel.innerHTML = '';
+    list.forEach((p, i) => {
+      const s = document.createElement('span'), b = document.createElement('b');
+      s.style.transform = `rotate(${i * seg + seg / 2 - 90}deg)`;
+      if (p.team) s.className = 'team-' + p.team;
+      b.textContent = p.name; s.append(b); wheel.append(s);
+    });
+    return seg;
+  };
+  const slot = (k, p) => {
+    const box = $('slot' + k);
+    box.innerHTML = '';
+    if (!p) { box.innerHTML = '<b class="draw-q">?</b>'; return; }
+    const a = document.createElement('div'), n = document.createElement('div');
+    a.className = 'sprite' + (p.vars ? '' : ' noface');
+    a.setAttribute('style', `${p.vars ? p.vars + '; ' : ''}--row: 7`);
+    n.className = 'cer-name' + (p.team ? ' team-' + p.team : '');
+    n.textContent = p.name;
+    box.append(a, n);
+    setTimeout(() => a.style.setProperty('--row', 6), 1800);
+  };
+  const SPIN = 5000;
+  const spin = async (list, win) => {
+    wheel.classList.remove('idle');
+    const seg = paint(list), i = list.findIndex(p => p.id === win.id);
+    const stop = (i + .5 + (Math.random() - .5) * .6) * seg;          // 不一定停在正中間
+    void wheel.offsetWidth;
+    wheel.style.transition = `transform ${SPIN}ms cubic-bezier(.15, .65, .12, 1)`;
+    wheel.style.transform = `rotate(${360 * 6 - stop}deg)`;
+    let last = -1;
+    const t = setInterval(() => {                                      // 指針滴答聲
+      const m = getComputedStyle(wheel).transform;
+      if (m === 'none') return;
+      const [a, b] = m.slice(7, -1).split(',').map(Number);
+      const k = Math.floor((((Math.atan2(b, a) * 180 / Math.PI) + 360) % 360) / seg);
+      if (k !== last) { last = k; sfx.play('tick'); }
+    }, 30);
+    await wait(SPIN + 100);
+    clearInterval(t);
+  };
+  const find = id => all.find(p => p.id === id);
+  let seen = null, busy = false;
+  const play = async s => {
+    const a = find(s.a), b = find(s.b);
+    if (!a || !b) return;
+    slot(0); slot(1);
+    if (s.age < 4) {                                                   // 剛抽：轉給大家看；重新整理的話直接顯示結果
+      $('dtitle').textContent = '第一位是…';
+      await spin(all, a);
+      slot(0, a); sfx.play('coin'); fx.celebrate('small');
+      await wait(1500);
+      $('dtitle').textContent = '對上…';
+      await spin(all.filter(p => p !== a), b);
+    } else wheel.classList.remove('idle');
+    slot(0, a); slot(1, b);
+    $('dtitle').textContent = 'PK 對決！';
+    sfx.play('jackpot'); fx.celebrate('big');
+  };
+  paint(all);
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch('/admin/screen/draw', {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+      if (r.ok && !r.redirected) {
+        const s = await r.json();
+        if (s.n && s.n !== seen) { seen = s.n; await play(s); }
+      }
+    } catch (e) {}
+    busy = false;
+  }, 600);
+});
+</script>

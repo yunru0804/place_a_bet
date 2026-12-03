@@ -211,39 +211,27 @@ def player_page(request: Request, token: str):
 
 
 def _pk_ctx(conn, rnd, user_id: int | None) -> dict:
-    """PK 盤需要的資料：投票候選人、我投給誰、兩位選手、我是哪一邊。"""
+    """PK 盤需要的資料：兩位選手、我是哪一邊。"""
     if rnd is None or rnd["kind"] != "pk":
-        return {"candidates": [], "my_vote": None, "pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
+        return {"pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
     if rnd["game"] in SOLO_GAMES:      # 全員賽：每個玩家都參加
-        return {"candidates": [], "my_vote": None, "is_team": False, "is_solo": True,
+        return {"is_team": False, "is_solo": True,
                 "pk_a": None, "pk_b": None, "my_side": db.my_side(conn, rnd, user_id)}
     if rnd["game"] in TEAM_GAMES:      # 團體賽：A / B 是隊伍
         return {
-            "candidates": [], "my_vote": None, "is_team": True,
+            "is_team": True,
             "pk_a": {"name": db.TEAMS[rnd["team_a"]], "team": rnd["team_a"]},
             "pk_b": {"name": db.TEAMS[rnd["team_b"]], "team": rnd["team_b"]},
             "my_side": db.my_side(conn, rnd, user_id),
         }
-    my_vote = db.get_vote(conn, rnd["id"], user_id) if user_id else None
+    if rnd["status"] == "voting":      # 抽籤中：結果由大螢幕公布，開放下注後手機才看得到
+        return {"pk_a": None, "pk_b": None, "my_side": None, "is_team": False}
     return {
-        "candidates": [u for u in db.users(conn) if u["id"] != user_id] if rnd["status"] == "voting" else [],
-        "my_vote": my_vote["candidate_id"] if my_vote else None,
         "pk_a": db.get_user(conn, rnd["player_a"]) if rnd["player_a"] else None,
         "pk_b": db.get_user(conn, rnd["player_b"]) if rnd["player_b"] else None,
         "my_side": db.my_side(conn, rnd, user_id),
         "is_team": False,
     }
-
-
-@app.post("/p/{token}/vote")
-def player_vote(token: str, candidate: int = Form(...)):
-    with db.read() as conn:
-        user = _player(conn, token)
-    try:
-        msg = db.cast_vote(user["id"], candidate)
-    except db.BetError as e:
-        return redirect(f"/p/{token}", str(e), error=True)
-    return redirect(f"/p/{token}", msg)
 
 
 @app.post("/p/{token}/bet")
@@ -472,6 +460,8 @@ def admin_page(request: Request):
         }
         ctx.update(_live_ctx(conn, rnd))
         ctx.update(_pk_ctx(conn, rnd, None))
+        ctx["draw"] = db.pk_draw(conn, rnd)
+        ctx["drawn"] = [db.get_user(conn, rnd[k]) for k in ("player_a", "player_b")] if ctx["draw"] and ctx["draw"]["done"] else []
     return templates.TemplateResponse(request, "admin.html", ctx)
 
 
@@ -487,17 +477,19 @@ def admin_screen(request: Request):
                **_ceremony_ctx(conn)}
         ctx.update(_live_ctx(conn, rnd))
         ctx.update(_pk_ctx(conn, rnd, None))
+        ctx["wheel"] = [{"id": u["id"], "name": u["name"], "team": u["team"], "vars": char_vars(u["avatar"])}
+                        for u in db.users(conn)] if rnd and rnd["status"] == "voting" else []
         ctx["crowd"] = []
-        def add(u, side):
-            if u and char_id(u["avatar"]):
+        def add(u, side, always=False):
+            if u and (always or char_id(u["avatar"])):
                 ctx["crowd"].append({"uid": u["id"], "side": side, "name": u["name"], "vars": char_vars(u["avatar"])})
         if rnd and rnd["kind"] == "pk" and rnd["game"] in TEAM_GAMES:   # 團體賽：兩隊有角色的人都上大螢幕
             for side, team in (("A", rnd["team_a"]), ("B", rnd["team_b"])):
                 for m in db.team_members(conn, team):
                     add(db.get_user(conn, m["id"]), side)
-        elif rnd and rnd["kind"] == "pk" and rnd["game"] in SOLO_GAMES:   # 全員賽：所有有角色的人
+        elif rnd and rnd["kind"] == "pk" and rnd["game"] in SOLO_GAMES:   # 全員賽：每個人都上，沒設角色的用灰色小人
             for u in db.users(conn):
-                add(db.get_user(conn, u["id"]), "S")
+                add(db.get_user(conn, u["id"]), "S", always=True)
         elif rnd and rnd["kind"] == "pk" and rnd["game"] not in SOLO_GAMES:   # PK：兩位選手
             add(ctx.get("pk_a"), "A")
             add(ctx.get("pk_b"), "B")
@@ -548,6 +540,17 @@ def admin_screen_state(request: Request):
                          "status": rnd["status"] if rnd else None, "epoch": epoch})
 
 
+@app.get("/admin/screen/draw")
+def admin_screen_draw(request: Request):
+    """PK 抽籤中：大螢幕常常問，抽了就轉輪盤。"""
+    _require_admin(request)
+    with db.read() as conn:
+        rnd = db.active_round(conn)
+        d = db.pk_draw(conn, rnd)
+        out = {"n": d["n"], "age": d["age"], "a": rnd["player_a"], "b": rnd["player_b"]} if d else {"n": None}
+    return JSONResponse(out)
+
+
 def _opt_teams(conn, rnd) -> dict:
     """每個選項對應的隊伍（顯示顏色用，不再顯示 A／B）：
     團體賽用兩隊；PK 用兩位選手自己的隊；一般下注盤看選項文字裡有沒有隊名。"""
@@ -569,15 +572,10 @@ def _opt_teams(conn, rnd) -> dict:
 
 def _live_ctx(conn, rnd):
     if rnd is None:
-        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0, "tally": [],
+        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0,
                 "opt_team": _opt_teams(conn, rnd)}
-    if rnd["status"] == "voting":
-        tally = db.vote_tally(conn, rnd["id"])
-        return {"bets": [], "total_a": 0, "total_b": 0, "count_a": 0, "count_b": 0, "tally": tally,
-                "voted": sum(1 for t in tally if t["voted"]), "opt_team": _opt_teams(conn, rnd)}
     bets = db.round_bets(conn, rnd["id"])
     return {
-        "tally": [],
         "bets": bets,
         "total_a": sum(b["amount"] for b in bets if b["choice"] == "A"),
         "total_b": sum(b["amount"] for b in bets if b["choice"] == "B"),
@@ -659,20 +657,20 @@ def _admin_action(request: Request, fn, *args, ok: str):
 def admin_create_round(request: Request, title: str = Form(""), kind: str = Form("normal"),
                        option_a: str = Form(""), option_b: str = Form(""), game: str = Form(""),
                        team_a: str = Form(""), team_b: str = Form(""), setting: str = Form("")):
-    ok = {"pk": "PK 盤已開始投票。", "team": "團體賽已建立，準備好就按「開始」。",
+    ok = {"pk": "PK 盤已建立，按「抽籤」抽出兩位選手。", "team": "團體賽已建立，準備好就按「開始」。",
           "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已開盤。")
     return _admin_action(request, db.create_round, title, option_a, option_b, kind,
                          game or None, team_a or None, team_b or None, setting.strip() or None, ok=ok)
 
 
-@app.post("/admin/rounds/{round_id}/close-vote")
-def admin_close_vote(request: Request, round_id: int):
-    _require_admin(request)
-    try:
-        a, b = db.close_voting(round_id)
-    except db.BetError as e:
-        return redirect("/admin", str(e), error=True)
-    return redirect("/admin", f"PK 人選：A {a} vs B {b}，開放下注！")
+@app.post("/admin/rounds/{round_id}/draw")
+def admin_draw_pk(request: Request, round_id: int):
+    return _admin_action(request, db.draw_pk, round_id, ok="開始抽籤，看大螢幕！")
+
+
+@app.post("/admin/rounds/{round_id}/open-bets")
+def admin_open_pk(request: Request, round_id: int):
+    return _admin_action(request, db.open_pk, round_id, ok="開放下注！")
 
 
 @app.post("/admin/rounds/{round_id}/start")

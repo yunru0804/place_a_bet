@@ -427,8 +427,6 @@ button.link.del { color: var(--lose) !important; }
   color: #3a2a00; background: var(--gold); }
 .back-link { display: inline-block; margin: -4px 0 12px; font-weight: 800; color: var(--gold-hi); text-decoration: none; }
 /* 玩家首頁的排行榜入口（沿用娛樂城入口的樣式，換成金色系） */
-.casino-entry.board-entry { margin-top: 0; background: linear-gradient(100deg, #3a2a00, #8a6100 55%, #3a2a00); box-shadow: 0 5px 0 #241a00, 0 8px 20px rgba(0,0,0,.35); }
-.casino-entry.board-entry .ce-text small { color: #f3e2b0; }
 .board .rank-2 { background: linear-gradient(135deg, rgba(220,225,235,.25), rgba(3,26,17,.75) 70%); border-color: #cfd6e2; }
 .board .rank-3 { background: linear-gradient(135deg, rgba(205,127,50,.3), rgba(3,26,17,.75) 70%); border-color: #cd7f32; }
 .board li.out { opacity: .5; }
@@ -502,23 +500,28 @@ body[class*="team-"] .marquee .name { text-shadow: 0 0 10px rgba(255,255,255,.55
 .badge.playing { color: #fff; background: linear-gradient(180deg, #ff8c42, var(--red)); border: none; animation: pulse 1s ease-in-out infinite; }
 .center-text { text-align: center; }
 
-/* 投票 */
-.vote-hint { text-align: center; margin: -6px 0 14px; font-weight: 700; }
-.vote-hint small { display: block; font-weight: 500; color: var(--muted); }
-.vote-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.vote-btn {
-  position: relative; padding: 14px 10px; border-radius: 14px; font-weight: 900; font-size: 1.05rem;
-  color: var(--text); background: rgba(0,0,0,.28); word-break: break-word;
-  border: 2px solid var(--team, rgba(255,255,255,.18)); box-shadow: 0 4px 0 rgba(0,0,0,.3);
-  transition: transform .1s;
-}
-.vote-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.3); }
-.vote-btn.picked {
-  color: #3a2a00; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border-color: #fff;
-  box-shadow: 0 0 18px rgba(247,201,72,.6), 0 4px 0 #8a6100;
-}
-.vote-btn small { display: block; font-size: .72rem; font-weight: 700; }
-tr.top2 td { color: var(--gold); }
+/* PK 抽籤 */
+.draw-wait { padding: 18px 0 8px; text-align: center; color: var(--muted); }
+.draw-wait span { display: block; font-size: 4rem; line-height: 1.2; }
+.draw-wait b { display: block; font-size: 1.6rem; font-weight: 900; color: var(--gold-hi); }
+@keyframes wheel-idle { to { transform: rotate(360deg); } }
+.drawn { flex-basis: 100%; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 1.3rem; font-weight: 900; }
+.drawn span { padding: 6px 18px; border-radius: 10px; color: var(--team-ink, #3a2a00); background: var(--team, var(--gold)); }
+.drawn b { font-family: var(--display); color: var(--gold); }
+.draw { flex: 1; min-height: 0; display: flex; align-items: center; gap: 4vw; }
+.draw-wheel { position: relative; flex: none; width: min(78vh, 44vw); aspect-ratio: 1; }
+.draw-wheel .vo-pointer { font-size: 4.4rem; top: -34px; }
+.draw-wheel .vo-wheel.idle { animation: wheel-idle 40s linear infinite; }
+.draw-wheel .vo-wheel b { font-size: min(3.6vh, 2vw); color: var(--team-ink, #fff); text-shadow: none; line-height: 1.3; }
+.draw-side { flex: 1; min-width: 0; text-align: center; }
+.draw-side h2 { margin: 0 0 4vh; font-size: min(8vh, 4.6vw); font-weight: 900; color: var(--gold-hi); }
+.draw-slots { display: flex; align-items: center; justify-content: center; gap: 1vw; }
+.draw-slot { flex: 1; min-width: 0; height: 56vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.draw-slot .sprite { --s: 7; }
+.draw-slot .cer-name { font-size: min(6vh, 2.9vw); padding: 2px 1.6vw; white-space: nowrap; animation: pop .5s cubic-bezier(.3,1.6,.6,1); }
+.draw-q { margin: auto; font: 400 min(24vh, 12vw)/1 var(--display); color: rgba(247,201,72,.35); }
+.draw-vs { font: 400 min(7vh, 4vw)/1 var(--display); color: var(--gold); }
+@media (max-height: 900px), (max-width: 1500px) { .draw-slot .sprite { --s: 5; } }
 
 /* 被選中的選手 */
 .challenger {
@@ -570,7 +573,8 @@ tr.top2 td { color: var(--gold); }
 .pk-count { z-index: 10; }                                       /* 倒數數字永遠在最上面，角色不會擋到 */
 .pk-result {
   margin-top: 14px; padding: 14px; border-radius: 14px; text-align: center; font-weight: 900; font-size: 1.4rem;
-  color: #3a2a00; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); animation: pop .4s cubic-bezier(.3,1.6,.6,1);
+  color: var(--team-ink, #3a2a00); background: linear-gradient(180deg, var(--team-hi, var(--gold-hi)), var(--team, var(--gold)));
+  animation: pop .4s cubic-bezier(.3,1.6,.6,1);
 }
 .flash-inline { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255,107,107,.15); color: var(--lose); }
 
@@ -759,7 +763,7 @@ tr.top2 td { color: var(--gold); }
 .live-vs p { margin: 12px 0 0; }
 
 /* 比賽中：只留擂台，避免手機要捲動才找得到按鈕 */
-body.pk-on.player .marquee, body.pk-on.player .bank, body.pk-on .casino-entry, body.pk-on .round-head, body.pk-on .question,
+body.pk-on.player .marquee, body.pk-on.player .bank, body.pk-on .give-note, body.pk-on .round-head, body.pk-on .question,
 body.pk-on .game-desc-box, body.pk-on .challenger, body.pk-on .ticket, body.pk-on .history { display: none; }
 body.pk-on.player .wrap { padding-top: 10px; }
 body.pk-on .table-card { padding: 10px; }
@@ -829,18 +833,23 @@ body.screen .sfx-toggle { opacity: .5; }
 .screen #shakehint { display: none; }        /* 開香檳：畫面只留兩瓶香檳的狀況 */
 
 /* ============ 娛樂城 ============ */
-.casino-entry {
-  display: flex; align-items: center; gap: 12px; margin: -6px 0 18px; padding: 12px 16px;
-  border-radius: 18px; text-decoration: none; color: var(--text);
-  background: linear-gradient(100deg, #5b0a14, #9d0208 55%, #5b0a14);
-  border: 2px solid var(--gold-lo); box-shadow: 0 5px 0 #3a0008, 0 8px 20px rgba(0,0,0,.35);
+/* 主畫面底部選單：排行榜、娛樂城、商場 */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: #04231a; border-top: 2px solid var(--gold-lo);
 }
-.casino-entry:active { transform: translateY(3px); box-shadow: 0 2px 0 #3a0008; }
-.ce-icons { font-size: 1.5rem; letter-spacing: -.1em; }
-.ce-text { flex: 1; min-width: 0; }
-.ce-text b { display: block; font-size: 1.05rem; color: var(--gold-hi); }
-.ce-text small { color: #f3c7c7; font-size: .75rem; }
-.ce-go { font-size: 1.8rem; color: var(--gold); line-height: 1; }
+.tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 12px;
+  font-size: .85rem; font-weight: 900; line-height: 1.4; color: var(--gold-hi); text-decoration: none; }
+.tabbar span { font-size: 1.7rem; line-height: 1.2; }
+.tabbar a:active { background: rgba(247,201,72,.18); }
+.tabbar .hot::after { content: ""; position: absolute; top: 4px; left: calc(50% + 14px); width: 12px; height: 12px; border-radius: 50%;
+  background: var(--red); border: 2px solid #04231a; }
+body.has-tabbar .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+body.has-tabbar .sfx-toggle { bottom: calc(86px + env(safe-area-inset-bottom)); }
+body.pk-on .tabbar { display: none; }
+body.pk-on.has-tabbar .wrap { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.give-note { display: block; margin: -6px 0 18px; padding: 12px 16px; border-radius: 14px; text-align: center; font-weight: 900; text-decoration: none;
+  color: #3a2a00; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
 
 .cs-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .cs-back { color: var(--gold); text-decoration: none; font-weight: 700; padding: 6px 2px; }
@@ -1031,6 +1040,28 @@ body.screen .sfx-toggle { opacity: .5; }
 .vo-me .my-sprite { margin: 0 0 4px; }
 .crowd-side.crowd-s { gap: 4px 14px; }
 .arena.is-solo .crowd { --cs: 1.6; --cw: 84px; }            /* 全員賽大螢幕：人多，排成幾列 */
+/* 沒設角色的人：灰色像素小人，唱歌時左右搖、前三名跳起來 */
+.sprite.noface { animation: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 58' shape-rendering='crispEdges'%3E%3Cpath fill='%23141a26' d='M21 6h7v1H21zM20 7h1v1H20zM28 7h1v1H28zM19 8h1v1H19zM29 8h1v1H29zM19 9h1v1H19zM29 9h1v1H29zM19 10h1v1H19zM29 10h1v1H29zM19 11h1v1H19zM22 11h1v1H22zM26 11h1v1H26zM29 11h1v1H29zM19 12h1v1H19zM22 12h1v1H22zM26 12h1v1H26zM29 12h1v1H29zM19 13h1v1H19zM29 13h1v1H29zM19 14h1v1H19zM29 14h1v1H29zM19 15h1v1H19zM29 15h1v1H29zM20 16h1v1H20zM28 16h1v1H28zM21 17h1v1H21zM27 17h1v1H27zM18 18h4v1H18zM27 18h4v1H27zM17 19h1v1H17zM31 19h1v1H31zM16 20h1v1H16zM32 20h1v1H32zM15 21h1v1H15zM33 21h1v1H33zM15 22h1v1H15zM33 22h1v1H33zM15 23h1v1H15zM33 23h1v1H33zM15 24h1v1H15zM33 24h1v1H33zM15 25h1v1H15zM33 25h1v1H33zM15 26h1v1H15zM33 26h1v1H33zM15 27h1v1H15zM33 27h1v1H33zM15 28h1v1H15zM33 28h1v1H33zM15 29h1v1H15zM33 29h1v1H33zM15 30h1v1H15zM33 30h1v1H33zM15 31h1v1H15zM33 31h1v1H33zM15 32h1v1H15zM33 32h1v1H33zM15 33h1v1H15zM33 33h1v1H33zM15 34h1v1H15zM33 34h1v1H33zM16 35h1v1H16zM18 35h1v1H18zM30 35h1v1H30zM32 35h1v1H32zM17 36h2v1H17zM30 36h2v1H30zM19 37h1v1H19zM24 37h1v1H24zM29 37h1v1H29zM19 38h1v1H19zM24 38h1v1H24zM29 38h1v1H29zM19 39h1v1H19zM24 39h1v1H24zM29 39h1v1H29zM19 40h1v1H19zM24 40h1v1H24zM29 40h1v1H29zM19 41h1v1H19zM24 41h1v1H24zM29 41h1v1H29zM19 42h1v1H19zM24 42h1v1H24zM29 42h1v1H29zM19 43h1v1H19zM24 43h1v1H24zM29 43h1v1H29zM19 44h1v1H19zM24 44h1v1H24zM29 44h1v1H29zM19 45h1v1H19zM24 45h1v1H24zM29 45h1v1H29zM19 46h1v1H19zM24 46h1v1H24zM29 46h1v1H29zM19 47h1v1H19zM24 47h1v1H24zM29 47h1v1H29zM19 48h1v1H19zM24 48h1v1H24zM29 48h1v1H29zM19 49h1v1H19zM24 49h1v1H24zM29 49h1v1H29zM19 50h1v1H19zM24 50h1v1H24zM29 50h1v1H29zM19 51h1v1H19zM24 51h1v1H24zM29 51h1v1H29zM19 52h1v1H19zM24 52h1v1H24zM29 52h1v1H29zM18 53h2v1H18zM24 53h1v1H24zM29 53h2v1H29zM17 54h1v1H17zM24 54h1v1H24zM31 54h1v1H31zM17 55h1v1H17zM24 55h1v1H24zM31 55h1v1H31zM18 56h6v1H18zM25 56h6v1H25z'/%3E%3Cpath fill='%2398a5b8' d='M21 7h7v1H21zM20 8h7v1H20zM20 9h7v1H20zM20 10h7v1H20zM20 11h2v1H20zM23 11h3v1H23zM20 12h2v1H20zM23 12h3v1H23zM20 13h7v1H20zM20 14h7v1H20zM20 15h7v1H20zM21 16h7v1H21zM18 19h13v1H18zM17 20h2v1H17zM20 20h7v1H20zM30 20h1v1H30zM16 21h3v1H16zM20 21h7v1H20zM16 22h3v1H16zM20 22h7v1H20zM16 23h3v1H16zM20 23h7v1H20zM16 24h3v1H16zM20 24h7v1H20zM16 25h3v1H16zM20 25h7v1H20zM16 26h3v1H16zM20 26h7v1H20zM16 27h3v1H16zM20 27h7v1H20zM16 28h3v1H16zM20 28h7v1H20zM16 29h3v1H16zM20 29h7v1H20zM16 30h3v1H16zM20 30h7v1H20zM16 31h3v1H16zM20 31h7v1H20zM16 32h3v1H16zM20 32h7v1H20zM16 33h3v1H16zM20 33h7v1H20zM16 34h3v1H16zM20 34h7v1H20zM17 35h1v1H17zM20 35h7v1H20zM20 36h7v1H20zM18 54h6v1H18zM18 55h6v1H18z'/%3E%3Cpath fill='%23768399' d='M27 8h2v1H27zM27 9h2v1H27zM27 10h2v1H27zM27 11h2v1H27zM27 12h2v1H27zM27 13h2v1H27zM27 14h2v1H27zM27 15h2v1H27zM22 17h5v1H22zM22 18h5v1H22zM27 20h2v1H27zM31 20h1v1H31zM27 21h2v1H27zM30 21h3v1H30zM27 22h2v1H27zM30 22h3v1H30zM27 23h2v1H27zM30 23h3v1H30zM27 24h2v1H27zM30 24h3v1H30zM27 25h2v1H27zM30 25h3v1H30zM27 26h2v1H27zM30 26h3v1H30zM27 27h2v1H27zM30 27h3v1H30zM27 28h2v1H27zM30 28h3v1H30zM27 29h2v1H27zM30 29h3v1H30zM27 30h2v1H27zM30 30h3v1H30zM27 31h2v1H27zM30 31h3v1H30zM27 32h2v1H27zM30 32h3v1H30zM27 33h2v1H27zM30 33h3v1H30zM27 34h2v1H27zM30 34h3v1H30zM27 35h2v1H27zM31 35h1v1H31zM27 36h2v1H27zM20 37h4v1H20zM20 38h4v1H20zM20 39h4v1H20zM20 40h4v1H20zM20 41h4v1H20zM20 42h4v1H20zM20 43h4v1H20zM20 44h4v1H20zM20 45h4v1H20zM20 46h4v1H20zM20 47h4v1H20zM20 48h4v1H20zM20 49h4v1H20zM20 50h4v1H20zM20 51h4v1H20zM20 52h4v1H20zM20 53h4v1H20zM25 54h6v1H25zM25 55h6v1H25z'/%3E%3Cpath fill='%235a667b' d='M19 20h1v1H19zM29 20h1v1H29zM19 21h1v1H19zM29 21h1v1H29zM19 22h1v1H19zM29 22h1v1H29zM19 23h1v1H19zM29 23h1v1H29zM19 24h1v1H19zM29 24h1v1H29zM19 25h1v1H19zM29 25h1v1H29zM19 26h1v1H19zM29 26h1v1H29zM19 27h1v1H19zM29 27h1v1H29zM19 28h1v1H19zM29 28h1v1H29zM19 29h1v1H19zM29 29h1v1H29zM19 30h1v1H19zM29 30h1v1H29zM19 31h1v1H19zM29 31h1v1H29zM19 32h1v1H19zM29 32h1v1H29zM19 33h1v1H19zM29 33h1v1H29zM19 34h1v1H19zM29 34h1v1H29zM19 35h1v1H19zM29 35h1v1H29zM19 36h1v1H19zM29 36h1v1H29zM25 37h4v1H25zM25 38h4v1H25zM25 39h4v1H25zM25 40h4v1H25zM25 41h4v1H25zM25 42h4v1H25zM25 43h4v1H25zM25 44h4v1H25zM25 45h4v1H25zM25 46h4v1H25zM25 47h4v1H25zM25 48h4v1H25zM25 49h4v1H25zM25 50h4v1H25zM25 51h4v1H25zM25 52h4v1H25zM25 53h4v1H25z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.sprite.noface[style*="--row: 11"] { animation: noface-sing .5s ease-in-out infinite alternate; }
+.sprite.noface[style*="--row: 7"] { animation: noface-hop .35s ease-out 4 alternate; }
+@keyframes noface-sing { from { rotate: -5deg; } to { rotate: 5deg; } }
+@keyframes noface-hop { to { translate: 0 -10px; } }
+/* 全員賽大螢幕：左邊題目／排名，右邊所有人 */
+.screen .scr-fit.solo { width: 1240px; }
+.screen .arena.is-solo { grid-template-columns: 1fr 1fr; column-gap: 28px; }
+.screen .arena.is-solo > .stage, .screen .arena.is-solo > .crowd { grid-column: auto; align-self: center; min-width: 0; margin: 0; }
+.screen .arena.is-solo .crowd { --cs: 2.1; --cw: 104px; min-height: 470px; align-items: center; }
+.screen .arena.is-solo .crowd-name { max-width: 100%; font-size: .95rem; }
+.screen .arena.is-solo .crowd-score { font-size: .85rem; line-height: 1.3; }
+.screen .arena.is-solo .stage-hint, .screen .arena.is-solo .vo-role { font-size: 1.4rem; }
+.screen .arena.is-solo .vo-wheel-box { width: 400px; }
+.screen .arena.is-solo .vo-wheel b { font-size: 1.1rem; }
+.screen .arena.is-solo .vo-meter { display: none; }      /* 音量條是給錄音的手機看的 */
+.screen .arena.is-solo .vo-rank { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 8), auto); gap: 6px 10px; }
+.screen .arena.is-solo .vo-rank li { margin: 0; padding: 5px 10px; gap: 8px; }
+.screen .arena.is-solo .vr-name { font-size: 1.15rem; }
+.screen .arena.is-solo .vr-name small { display: none; }      /* 相似度已經寫在右邊小人腳下 */
+.screen .arena.is-solo .vo-msg:empty, .screen .arena.is-solo .vo-role:empty { display: none; }
 .crowd-score { font-size: .62rem; font-weight: 900; color: var(--gold-hi); white-space: nowrap; }
 .vr-award { font-family: var(--display); color: var(--win); }
 .vr-play { width: 38px; height: 38px; border-radius: 50%; border: none; background: #2b59c3; color: #fff; font-size: .95rem; flex: none; }
@@ -1203,15 +1234,11 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .splash-link:active { transform: scale(.96); }
 
 /* ============ 商場 ============ */
-.casino-entry.shop-entry { background: linear-gradient(100deg, #17324f, #1f5f8b 55%, #17324f); box-shadow: 0 5px 0 #0b1c2e, 0 8px 20px rgba(0,0,0,.35); }
-.casino-entry.shop-entry .ce-text small { color: #cfe6f7; }
-.casino-entry.shop-entry.hot { border-color: var(--gold-hi); animation: pulse-gold 1.4s ease-in-out infinite; }
-body.pk-on .shop-entry { display: none; }
 
 /* 像素禮物盒 */
 .gbox {
   display: inline-block; width: var(--g, 64px); aspect-ratio: 1; flex: none;
-  background: url(gifts.png) calc(var(--x) * 100% / 9) calc(var(--y) * 100% / 9) / 1000% 1000% no-repeat;
+  background: var(--gifts, none) calc(var(--x) * 100% / 9) calc(var(--y) * 100% / 9) / 1000% 1000% no-repeat;
 }
 
 .shop-lead { margin: -6px 0 14px; text-align: center; color: #dcebe3; }

@@ -1,6 +1,6 @@
 {% if round %}
   <div class="board-status">
-    <span class="badge {{ round.status }}">{{ {'voting': '🗳️ 投票中', 'open': '● 開放下注', 'locked': '🔒 停止下注', 'playing': '⚡ PK 進行中'}[round.status] }}</span>
+    <span class="badge {{ round.status }}">{{ {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': '🔒 停止下注', 'playing': '⚡ PK 進行中'}[round.status] }}</span>
     <span class="board-round">ROUND {{ round.id }} · {{ round.title }}</span>
   </div>
 {% endif %}

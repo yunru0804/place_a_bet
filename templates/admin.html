@@ -19,7 +19,7 @@
     <form method="post" action="/admin/rounds" class="stack" id="newround">
       <div class="kind-switch">
         <label><input type="radio" name="kind" value="normal" checked><span>一般盤<small>自訂 A / B 選項</small></span></label>
-        <label><input type="radio" name="kind" value="pk"><span>⚡ PK 盤<small>投票選 2 人對決</small></span></label>
+        <label><input type="radio" name="kind" value="pk"><span>⚡ PK 盤<small>輪盤抽 2 人對決</small></span></label>
         <label><input type="radio" name="kind" value="team"><span>🪢 團體賽<small>兩隊全員對戰</small></span></label>
         <label><input type="radio" name="kind" value="solo"><span>🎙 全員賽<small>每個人都參加・依名次給點</small></span></label>
       </div>
@@ -37,7 +37,7 @@
           </select>
         </label>
         <p class="muted small" id="game-desc"></p>
-        <p class="muted small">開盤後先讓大家投票，你關閉投票時會選出得票最高的 2 人。</p>
+        <p class="muted small">開盤後按「抽籤」，大螢幕的輪盤會從所有玩家抽出 2 位，同隊也可以。</p>
       </div>
       <div id="team-fields" hidden>
         <label class="field">團體賽遊戲
@@ -54,7 +54,7 @@
             <select name="team_b">{% for key, label in TEAMS.items() %}<option value="{{ key }}" {% if loop.index == 2 %}selected{% endif %}>{{ label }}（{{ team_counts.get(key, 0) }} 人）</option>{% endfor %}</select>
           </label>
         </div>
-        <p class="muted small">團體賽不開放下注，建立後直接按「開始」。每一場的勝隊每人自動 +{{ team_prize }} 點，輸的不扣點。卡住可按作廢。</p>
+        <p class="muted small">團體賽不開放下注，建立後直接按「開始」。卡住可按作廢。</p>
       </div>
       <div id="solo-fields" hidden>
         <label class="field">全員賽遊戲
@@ -72,7 +72,7 @@
       <button type="submit" class="primary" id="newround-btn">開盤</button>
     </form>
   {% else %}
-    {% set labels = {'voting': '🗳️ 投票中', 'open': '開盤中', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if round.game in NOBET_GAMES else '已關盤'), 'playing': '⚡ 比賽中'} %}
+    {% set labels = {'voting': '🎡 抽籤中', 'open': '開盤中', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if round.game in NOBET_GAMES else '已關盤'), 'playing': '⚡ 比賽中'} %}
     <div class="row-between">
       <span class="badge {{ round.status }}">{{ labels[round.status] }}</span>
       <span class="muted small">{% if round.kind == 'pk' %}<span class="pk-tag">{{ '全員' if round.game in SOLO_GAMES else ('團體' if round.team_a else 'PK') }}</span> {% endif %}第 {{ round.id }} 輪 · {{ round.created_at }}</span>
@@ -81,21 +81,28 @@
 
     {% if round.kind == 'pk' %}<p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>{% endif %}
     {% if round.kind == 'pk' and round.game != 'live' and round.status in ('locked', 'playing') %}
-      {% set ws_query = '' %}{% set my_side = None %}
+      {% set ws_query = '' %}{% set my_side = None %}{% set desc_shown = True %}
       {% include "_pk_arena.html" %}
       {% if round.status == 'playing' and not game_alive %}
         <p class="flash-inline">⚠️ 比賽連線已中斷（可能是伺服器重啟），請按「作廢」{{ '後重新開一場' if round.game in NOBET_GAMES else '退還下注' }}。</p>
       {% endif %}
     {% endif %}
 
-    {% if round.game not in NOBET_GAMES %}<div id="live">{% include "_live.html" %}</div>{% endif %}
+    {% if round.game not in NOBET_GAMES and round.status != 'voting' %}<div id="live">{% include "_live.html" %}</div>{% endif %}
 
     <div class="actions">
       {% if round.status == 'voting' %}
-        <form method="post" action="/admin/rounds/{{ round.id }}/close-vote"
-              onsubmit="return confirm('關閉投票？得票最高的 2 人會進入 PK（同票隨機抽），然後開放下注。')">
-          <button type="submit" class="primary">🗳️ 關閉投票，選出 PK 人選</button>
-        </form>
+        {% if drawn %}
+          <div class="drawn">
+            {% for u in drawn %}{% if not loop.first %}<b>VS</b>{% endif %}<span class="{{ 'team-' ~ u.team if u and u.team }}">{{ u.name if u else '（已刪除）' }}</span>{% endfor %}
+          </div>
+          <form method="post" action="/admin/rounds/{{ round.id }}/open-bets"><button type="submit" class="primary">📣 開放下注</button></form>
+          <form method="post" action="/admin/rounds/{{ round.id }}/draw" onsubmit="return confirm('兩位都重抽？')"><button type="submit">重抽</button></form>
+        {% elif draw %}
+          <button type="button" class="primary" disabled>🎡 大螢幕抽籤中…</button>
+        {% else %}
+          <form method="post" action="/admin/rounds/{{ round.id }}/draw"><button type="submit" class="primary">🎡 抽籤，抽出 2 位選手</button></form>
+        {% endif %}
       {% elif round.status == 'open' %}
         <form method="post" action="/admin/rounds/{{ round.id }}/lock"
               onsubmit="return confirm('確定關盤？關盤後玩家不能再下注或修改。')">
@@ -384,7 +391,10 @@
     catch (e) { prompt('複製這個連結：', b.dataset.link); }
     setTimeout(() => b.textContent = '複製', 1500);
   }));
-  {% if round %}
+  {% if draw and not draw.done %}
+  setTimeout(() => location.replace('/admin'), {{ (draw.left * 1000)|int + 300 }});     // 輪盤轉完：顯示抽到誰
+  {% endif %}
+  {% if round and round.status != 'voting' %}
   setInterval(async () => {
     try {
       const r = await fetch('/admin/live', {cache: 'no-store'});

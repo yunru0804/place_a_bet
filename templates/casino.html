@@ -407,7 +407,7 @@
   }
 
   // ---------- 主持人開盤時提醒（不自動跳頁，免得打斷正在玩的人）----------
-  const ALERT = {voting: '🗳️ PK 投票開始了！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
   const check = async () => {
     try {
       const r = await fetch(`/p/${TOKEN}/state`, {cache: 'no-store'});
