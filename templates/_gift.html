@@ -1,4 +1,4 @@
-{# 像素禮物盒：static/gifts.png（tools/make_gifts.py 畫的），1～99 號，一排 10 個 #}
+{# 禮物圖：static/gifts.png（tools/make_gifts.py 從 gifts_24/ 併成一張），1～99 號，一排 10 個 #}
 {% macro gbox(no) -%}
 <span class="gbox" role="img" aria-label="{{ no }} 號禮物" style="--x: {{ no % 10 }}; --y: {{ no // 10 }}"></span>
 {%- endmacro %}

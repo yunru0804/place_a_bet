@@ -1,13 +1,18 @@
-"""畫像素禮物盒：static/gifts.png（1～99 號，一格 48×48 像素，放大 4 倍）。
+"""做出網站用的禮物總圖 static/gifts.png（1～99 號，一排 10 個，一格 168×168）。
 
-跟角色同一種畫風：深色描邊、左上打光、暗面抖色、包裝紙花紋。
-改顏色或花紋後重跑：python tools/make_gifts.py   （需要 Pillow）
+1. gifts_24/gift_<號碼>.png：現成的禮物圖（168×168、透明背景），有這個號碼就用它
+2. 沒有圖的號碼（目前是 25 號以後）：程式畫一個像素禮物盒，48×48 像素放大 3 倍
+
+換圖或加圖後重跑：python tools/make_gifts.py   （需要 Pillow）
 """
 from pathlib import Path
 from PIL import Image
 
-N, K, COLS, ROWS = 48, 4, 10, 10
-OUT = Path(__file__).resolve().parent.parent / "static" / "gifts.png"
+N, K, COLS, ROWS = 48, 3, 10, 10
+CELL = 168
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "gifts_24"
+OUT = ROOT / "static" / "gifts.png"
 
 # (包裝紙, 緞帶, 花紋色, 花紋)
 CREAM, GOLD, RED, GREEN, WHITE = "#fff0cf", "#f2bd3c", "#cf3038", "#23834f", "#f4f1ea"
@@ -173,15 +178,30 @@ def gift(no):
     return px
 
 
+def drawn(no):
+    im = Image.new("RGBA", (N, N))
+    for (x, y), c in gift(no).items():
+        if 0 <= x < N and 0 <= y < N:
+            im.putpixel((x, y), (*c, 255))
+    return im.resize((N * K, N * K), Image.NEAREST)
+
+
 def main():
-    sheet = Image.new("RGBA", (COLS * N, ROWS * N))
+    sheet = Image.new("RGBA", (COLS * CELL, ROWS * CELL))
+    used = 0
     for no in range(1, 100):
-        for (x, y), c in gift(no).items():
-            if 0 <= x < N and 0 <= y < N:
-                sheet.putpixel((no % COLS * N + x, no // COLS * N + y), (*c, 255))
-    sheet = sheet.resize((sheet.width * K, sheet.height * K), Image.NEAREST)
+        f = SRC / f"gift_{no}.png"
+        if f.exists():
+            im = Image.open(f).convert("RGBA")
+            if im.size != (CELL, CELL):
+                raise SystemExit(f"{f.name} 是 {im.size}，要 {CELL}×{CELL}")
+            used += 1
+        else:
+            im = drawn(no)
+        x, y = no % COLS * CELL, no // COLS * CELL
+        sheet.paste(im, (x + (CELL - im.width) // 2, y + CELL - 4 - im.height if im.height < CELL else y))
     sheet.save(OUT, optimize=True)
-    print(OUT, OUT.stat().st_size // 1024, "KB")
+    print(OUT, f"{used} 張現成的圖", OUT.stat().st_size // 1024, "KB")
 
 
 if __name__ == "__main__":
