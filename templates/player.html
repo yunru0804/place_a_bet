@@ -12,8 +12,8 @@
     <div class="splash-name">{{ user.name }}</div>
     <div class="splash-title">歡迎來到 DS科大賭場</div>
     <div class="splash-box" id="pixel-hero" aria-hidden="true">
-      {% set sheet = char_uri(user.avatar) %}
-      {% if sheet %}<div class="sprite" style="{{ char_vars(user.avatar) }}; --s: 4; --row: 6"></div>
+      {% set sheet = char_vars(user.avatar) %}
+      {% if sheet %}<div class="sprite" style="{{ sheet }}; --row: 6"></div>
       {% else %}<span class="splash-placeholder">🎰</span>{% endif %}
     </div>
     <button type="button" class="splash-go" id="splash-go">點一下進場</button>
@@ -166,7 +166,7 @@
                        {% if locked_out %}disabled{% endif %}>
                 <span class="card-face">
                   {% set sheet = char_vars(p.avatar) if p and p.avatar else '' %}
-                  {% if sheet %}<span class="sprite choice-sprite" style="{{ sheet }}; --s: 1; --row: 6"></span>{% endif %}
+                  {% if sheet %}<span class="sprite choice-sprite" style="{{ sheet }}; --row: 6"></span>{% endif %}
                   <em>{{ label }}</em>
                   {% if p and p.team %}<span class="team-tag team-{{ p.team }}">{{ TEAMS[p.team] }}</span>{% endif %}
                   <b class="pick-mark" aria-hidden="true">✓</b>

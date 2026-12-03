@@ -25,11 +25,10 @@
     <p class="stage-hint">{{ GAME_INFO[round.game][1] }}</p>
   </div>
 
-  {% set sheet = char_uri(user.avatar) if (user is defined and user and round.team_a and my_side) else None %}
-  {% if not sheet and user is defined and user and round.game in SOLO_GAMES and my_side %}{% set sheet = char_uri(user.avatar) %}{% endif %}
+  {% set sheet = char_vars(user.avatar) if (user is defined and user and my_side and (round.team_a or round.game in SOLO_GAMES)) else '' %}
   {% if sheet and round.game in ('tug', 'jump', 'shake', 'voice') %}
     <div class="my-sprite{{ ' flip' if round.game == 'tug' and my_side == 'B' else '' }}">
-      <div class="sprite" id="my-sprite" style="{{ char_vars(user.avatar) }}; --s: 2; --row: {{ 6 if round.game in SOLO_GAMES else 0 }}"></div>
+      <div class="sprite" id="my-sprite" style="{{ sheet }}; --row: {{ 6 if round.game in SOLO_GAMES else 0 }}"></div>
     </div>
   {% endif %}
 
@@ -40,7 +39,7 @@
         <div class="crowd-side crowd-{{ k|lower }}">
           {% for c in crowd if c.side == k %}
             <div class="crowd-one" data-side="{{ k }}">
-              <div class="sprite crowd-sprite" data-uid="{{ c.uid }}" data-side="{{ k }}" style="{{ c.vars }}; --s: 1; --row: {{ 0 if round.team_a else 6 }}"></div>
+              <div class="sprite crowd-sprite" data-uid="{{ c.uid }}" data-side="{{ k }}" style="{{ c.vars }}; --row: {{ 0 if round.team_a else 6 }}"></div>
               <span class="crowd-score" hidden></span>
               <span class="crowd-name">{{ c.name }}</span>
             </div>

@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
 from markupsafe import Markup
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -71,47 +71,48 @@ ICONS = {k: _icon_uri(f) for k, f in {"apple": "apple-touch-icon.png", "favicon"
                                        "192": "icon-192.png", "512": "icon-512.png"}.items()}
 templates.env.globals["ICONS"] = ICONS
 
-# 像素角色：static/chars/<名字>.png（用 tools/import_sheet.py 從 AI 生成的圖轉出來），一樣內嵌成 data URI。
+# 像素角色：static/chars/<名字>.png（用 tools/import_party.py 從 AI 生成的圖轉出來）。
+# 一張約 0.7 MB，內嵌在每一頁會很慢也很吃 ngrok 流量，所以用 /char/<id>.png 給，瀏覽器抓一次就留著；
+# 網頁用 fetch 加 ngrok 的 header 抓（base.html），才不會被警告頁攔下。
 CHARS_DIR = os.path.join(BASE_DIR, "static", "chars")
-_chars_cache: dict[str, tuple[float, str]] = {}
+SPRITE_ROWS = 12
 
 
 def char_names() -> list[str]:
     if not os.path.isdir(CHARS_DIR):
         return []
-    return sorted(f[:-4] for f in os.listdir(CHARS_DIR) if f.endswith(".png"))
+    return sorted((f[:-4] for f in os.listdir(CHARS_DIR) if f.endswith(".png")), key=str.lower)
 
 
-def char_uri(name: str | None) -> str | None:
-    if not name:
+def char_id(name: str | None) -> str | None:
+    """角色圖的網址代號；換了圖（修改時間變）代號就變，瀏覽器會重抓。沒有這個角色回傳 None。"""
+    if not name or name not in char_names():
         return None
-    path = os.path.join(CHARS_DIR, f"{name}.png")
-    if os.path.dirname(os.path.abspath(path)) != CHARS_DIR or not os.path.isfile(path):
-        return None
-    mtime = os.path.getmtime(path)
-    hit = _chars_cache.get(name)
-    if not hit or hit[0] != mtime:
-        import base64
-        with open(path, "rb") as f:
-            hit = (mtime, "data:image/png;base64," + base64.b64encode(f.read()).decode())
-        _chars_cache[name] = hit
-    return hit[1]
+    import hashlib
+    mtime = os.path.getmtime(os.path.join(CHARS_DIR, f"{name}.png"))
+    return hashlib.md5(f"{name}|{mtime}".encode()).hexdigest()[:12]
 
 
-SPRITE_ROWS = 12
+@app.get("/char/{cid}.png")
+def char_png(cid: str):
+    name = next((n for n in char_names() if char_id(n) == cid), None)
+    if name is None:
+        return Response(status_code=404)
+    return FileResponse(os.path.join(CHARS_DIR, f"{name}.png"), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 def char_vars(name: str | None) -> str:
     """給 .sprite 用的 CSS 變數：圖、每格寬高（圖是 8 欄 × SPRITE_ROWS 列，從 PNG 檔頭讀尺寸）。
     列的順序：0 待機、1 拔河、2 跳繩、3 開香檳、4 勝利、5 失敗、6 正面待機、7 正面勝利、
     8 思考、9 點擊、10 說話、11 唱歌（tools/import_sheet.py 的 ROW_KEYS）。"""
-    uri = char_uri(name)
-    if not uri:
+    cid = char_id(name)
+    if not cid:
         return ""
     import json, struct
     with open(os.path.join(CHARS_DIR, f"{name}.png"), "rb") as f:
         w, h = struct.unpack(">II", f.read(24)[16:24])
-    # <名字>.json（tools/import_sheet.py 產生）：k = 圖的密度倍率（插畫風 2），rope = 拔河繩子在格子裡的高度
+    # <名字>.json（轉檔時產生）：k = 圖的密度倍率，rope = 拔河繩子在格子裡的高度
     meta = {}
     try:
         with open(os.path.join(CHARS_DIR, f"{name}.json"), encoding="utf-8") as f:
@@ -119,13 +120,12 @@ def char_vars(name: str | None) -> str:
     except (OSError, ValueError):
         pass
     k = meta.get("k", 1) or 1
-    return (f"--sheet: url('{uri}'); --fw: {w / 8 / k:g}px; --fh: {h / SPRITE_ROWS / k:g}px; "
+    return (f"--sheet: var(--ch-{cid}); --fw: {w / 8 / k:g}px; --fh: {h / SPRITE_ROWS / k:g}px; "
             f"--rows: {SPRITE_ROWS}; --rope: {meta.get('rope', 0.706)}")
 
 
 templates.env.globals["char_names"] = char_names
 templates.env.globals["char_vars"] = char_vars
-templates.env.globals["char_uri"] = char_uri
 
 
 def _manifest(name: str, short: str, start: str) -> JSONResponse:
@@ -420,7 +420,7 @@ def admin_screen(request: Request):
         ctx.update(_pk_ctx(conn, rnd, None))
         ctx["crowd"] = []
         def add(u, side):
-            if u and u["avatar"] and char_uri(u["avatar"]):
+            if u and char_id(u["avatar"]):
                 ctx["crowd"].append({"uid": u["id"], "side": side, "name": u["name"], "vars": char_vars(u["avatar"])})
         if rnd and rnd["kind"] == "pk" and rnd["game"] in TEAM_GAMES:   # 團體賽：兩隊有角色的人都上大螢幕
             for side, team in (("A", rnd["team_a"]), ("B", rnd["team_b"])):

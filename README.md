@@ -136,6 +136,7 @@ templates/
   _live.html        後台即時下注／投票區塊
   _board.html       排行榜區塊
 static/style.css    樣式（會內嵌進每個頁面，見下方說明）
+static/chars/       角色圖（tools/import_party.py 從 static/DS_party/ 轉出來；原始圖不上傳）
 run.sh              啟動腳本
 instance/           執行時資料：bets.db、admin_password.txt、secret_key.txt、backups/（不進版控）
 ```

@@ -23,7 +23,7 @@
 
 {% if arena %}
   <section class="scr-stage" id="scr-stage">
-    <div class="scr-fit" id="scr-fit">
+    <div class="scr-fit{{ ' wide' if round.team_a }}" id="scr-fit">
       {% set ws_query = '' %}{% set my_side = None %}
       {% include "_pk_arena.html" %}
     </div>
