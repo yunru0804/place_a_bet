@@ -1,0 +1,739 @@
+{# 大螢幕的像素場景（跳繩＝操場、開香檳＝酒吧、拔河＝沙灘、聲音模仿＝演唱會舞台）。只有 screen.html 會載入，手機不受影響。
+   _pk_arena.html 發現有 window.bigScene 就把「畫舞台」這件事交給這裡；比分、倒數、角色動作還是擂台自己管。
+   三層：#scn-back（背景、熊、道具）→ 玩家的小人（一般網頁元素）→ #scn-front（繩子的前半圈、泡沫、沙塵）。
+   畫布是低解析度（一格 = 螢幕約 3 px）放大；座標都用「格」，地面從下緣往上算，所以任何螢幕比例都站得穩。 #}
+<script>
+(() => {
+  // ---------- 小工具 ----------
+  const INK = '#1a1423', TAU = Math.PI * 2;
+  const TEAM = {red: ['#7f0f14', '#ef4444', '#ff8d8d'], yellow: ['#7a5a00', '#facc15', '#ffe98a'], green: ['#0b5a2a', '#22c55e', '#86f5ad'], blue: ['#0f2f7a', '#3b82f6', '#93c0ff'], '': ['#8a6100', '#f7c948', '#fff3b8']};
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+  const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
+  const dith = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
+  const ramp = (cols, v, x, y) => cols[clamp(Math.floor(clamp(v) * (cols.length - 1) + dith(x, y)), 0, cols.length - 1)];
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); c.g = c.getContext('2d'); c.g.imageSmoothingEnabled = false; return c; };
+  const R = (g, c, x, y, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+  // 逐格上色：fn 回傳顏色或 null
+  const fill = (g, x0, y0, w, h, fn) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const c = fn(x, y); if (c) { g.fillStyle = c; g.fillRect(x, y, 1, 1); } } };
+  // 打了光的橢圓（光從左上來），cols 由暗到亮
+  const ball = (g, cx, cy, rx, ry, cols) => fill(g, Math.floor(cx - rx), Math.floor(cy - ry), Math.ceil(rx * 2) + 1, Math.ceil(ry * 2) + 1, (x, y) => {
+    const u = (x - cx) / rx, v = (y - cy) / ry, d = u * u + v * v;
+    if (d > 1) return null;
+    return cols.length === 1 ? cols[0] : ramp(cols, .62 - u * .38 - v * .5 - d * .12, x, y);
+  });
+  const oval = (g, c, cx, cy, rx, ry) => { g.fillStyle = c; for (let y = -Math.floor(ry); y <= ry; y++) { const w = Math.floor(rx * Math.sqrt(Math.max(0, 1 - y * y / (ry * ry + .01)))); if (w) g.fillRect(Math.round(cx) - w, Math.round(cy) + y, w * 2, 1); } };
+  const line = (g, c, x0, y0, x1, y1, s = 1) => { const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))); g.fillStyle = c; for (let i = 0; i <= n; i++) g.fillRect(Math.round(lerp(x0, x1, i / n) - s / 2), Math.round(lerp(y0, y1, i / n) - s / 2), s, s); };
+  // 描一圈深色的邊，跟小人的畫風一致
+  const inked = (src, col = INK) => {
+    const o = mk(src.width + 2, src.height + 2), s = mk(src.width, src.height);
+    s.g.drawImage(src, 0, 0); s.g.globalCompositeOperation = 'source-in'; R(s.g, col, 0, 0, s.width, s.height);
+    for (const [x, y] of [[0, 1], [2, 1], [1, 0], [1, 2]]) o.g.drawImage(s, x, y);
+    o.g.drawImage(src, 1, 1);
+    return o;
+  };
+  // 像素字：一般字型縮小畫，再把半透明的邊切掉
+  const word = (txt, size, col, font = "900 {}px 'Arial Rounded MT Bold', 'PingFang TC', 'Noto Sans TC', sans-serif") => {
+    const c = mk(4, 4), f = font.replace('{}', size); c.g.font = f;
+    const o = mk(Math.ceil(c.g.measureText(txt).width) + 2, size * 1.3); o.g.font = f; o.g.textBaseline = 'middle'; o.g.fillStyle = col; o.g.fillText(txt, 1, o.height / 2);
+    const d = o.g.getImageData(0, 0, o.width, o.height);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 115 ? 255 : 0;
+    o.g.putImageData(d, 0, 0);
+    return o;
+  };
+  const glow = (g, col, x, y, r, a) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, col); q.addColorStop(1, 'transparent'); g.save(); g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+
+  // ---------- 熊：甩繩、酒保、裁判都是牠 ----------
+  // 身體先畫好（睜眼、閉眼、開心三張），手臂每一格另外畫才能動
+  const FUR = ['#5c3018', '#8a4d26', '#b06a35', '#cf8a4e'], MUZ = ['#d9ac79', '#f3d3a2', '#ffe9c6'];
+  const bear = outfit => {
+    const one = face => {
+      const c = mk(76, 100), g = c.g;
+      ball(g, 27, 92, 9, 6, FUR); ball(g, 49, 92, 9, 6, FUR);                           // 腳
+      R(g, FUR[1], 20, 78, 14, 13); R(g, FUR[1], 42, 78, 14, 13); R(g, FUR[2], 21, 78, 6, 12); R(g, FUR[2], 43, 78, 6, 12);
+      const top = {gym: ['#b9c0cf', '#e3e8f2', '#ffffff'], bar: ['#d4d0c8', '#f2efe8', '#ffffff'], ref: ['#0c6f7c', '#14a3a8', '#37cfc4']}[outfit];
+      ball(g, 38, 64, 22, 22, top);
+      if (outfit === 'gym') {                                                            // 運動服：紅短褲、紅滾邊、哨子
+        fill(g, 14, 74, 48, 12, (x, y) => { const u = (x - 38) / 22, v = (y - 64) / 22; return u * u + v * v < 1.02 && !(y > 82 && Math.abs(x - 38) < 3) ? (x < 20 || x > 55 ? '#fff' : ramp(['#8f1622', '#c92a36', '#e8505a'], .7 - u * .5, x, y)) : null; });
+        line(g, '#c92a36', 28, 46, 38, 54, 2); line(g, '#c92a36', 48, 46, 38, 54, 2); R(g, '#f7c948', 35, 55, 7, 5); R(g, '#a8650f', 35, 59, 7, 1); R(g, '#fff3b8', 36, 56, 2, 1);
+      } else if (outfit === 'bar') {                                                     // 酒保：黑背心、領結
+        fill(g, 14, 48, 48, 38, (x, y) => { const u = (x - 38) / 22, v = (y - 64) / 22; return u * u + v * v < 1 && Math.abs(x - 38) > Math.max(0, 11 - (y - 46) * .42) ? ramp(['#17121f', '#2a2236', '#43385a'], .6 - u * .5, x, y) : null; });
+        for (const y of [66, 72, 78]) R(g, '#f7c948', 37, y, 2, 2);
+      } else {                                                                           // 裁判：花襯衫
+        for (const [x, y, k] of [[24, 56, 0], [46, 60, 1], [32, 70, 1], [52, 72, 0], [22, 70, 2], [42, 78, 2], [36, 60, 0]]) { const q = ['#ffd84f', '#ff7a6b', '#fff'][k]; R(g, q, x - 2, y, 5, 1); R(g, q, x, y - 2, 1, 5); R(g, q, x - 1, y - 1, 3, 3); R(g, '#d8461f', x, y); }
+      }
+      ball(g, 21, 13, 8, 8, FUR); ball(g, 55, 13, 8, 8, FUR); ball(g, 21, 14, 4, 4, ['#c9745e', '#e89a7e']); ball(g, 55, 14, 4, 4, ['#c9745e', '#e89a7e']);
+      ball(g, 38, 27, 25, 20, FUR);
+      ball(g, 38, 35, 11, 8, MUZ); ball(g, 38, 31, 4.5, 3, ['#1a1423', '#3a2c3c']); R(g, '#fff', 36, 29, 2, 1);
+      if (outfit === 'gym') { fill(g, 12, 12, 52, 6, (x, y) => { const u = (x - 38) / 25, v = (y - 27) / 20; return u * u + v * v < 1 ? (y === 12 || y === 17 ? '#b01c2a' : '#e63946') : null; }); }
+      if (outfit === 'bar') { R(g, '#c92a36', 29, 46, 7, 6); R(g, '#c92a36', 41, 46, 7, 6); R(g, '#ff7d78', 30, 47, 3, 1); R(g, '#ff7d78', 42, 47, 3, 1); R(g, '#7f0f14', 36, 47, 5, 4); }
+      if (outfit === 'ref') { R(g, INK, 20, 22, 36, 2); R(g, INK, 23, 23, 13, 8); R(g, INK, 41, 23, 13, 8); R(g, '#5d4a78', 25, 24, 4, 2); R(g, '#5d4a78', 43, 24, 4, 2); R(g, '#ff9a5a', 25, 28, 9, 1); R(g, '#ff9a5a', 43, 28, 9, 1); }
+      else if (face === 'shut') { R(g, INK, 25, 27, 6, 1); R(g, INK, 46, 27, 6, 1); }
+      else if (face === 'joy') { for (const x of [24, 45]) { R(g, INK, x + 2, 24, 3, 1); R(g, INK, x + 1, 25, 1, 2); R(g, INK, x + 5, 25, 1, 2); R(g, INK, x, 27); R(g, INK, x + 6, 27); } }
+      else { for (const x of [26, 46]) { R(g, INK, x, 23, 5, 7); R(g, INK, x + 1, 22, 3, 9); R(g, '#fff', x + 1, 23, 2, 2); } }
+      R(g, '#f08a78', 17, 32, 5, 2); R(g, '#f08a78', 54, 32, 5, 2);
+      if (face === 'joy') { R(g, '#7a1f2a', 34, 37, 9, 4); R(g, '#7a1f2a', 35, 41, 7, 1); R(g, '#ff8d8d', 36, 40, 5, 1); } else { R(g, INK, 38, 34, 1, 3); R(g, INK, 34, 37, 4, 1); R(g, INK, 39, 37, 4, 1); R(g, INK, 33, 36); R(g, INK, 43, 36); }
+      return inked(c);
+    };
+    return {open: one('open'), shut: one('shut'), joy: one('joy'), sleeve: {gym: '#e3e8f2', bar: '#f2efe8', ref: '#14a3a8'}[outfit]};
+  };
+  // cx＝中線、fy＝腳底；肩膀在 (cx ± 18, fy - 43)
+  const drawBear = (g, b, cx, fy, t, joy) => g.drawImage(joy ? b.joy : (t * .37 + cx * .01) % 1 < .035 ? b.shut : b.open, Math.round(cx - 39), Math.round(fy - 98));
+  const arm = (g, b, x0, y0, x1, y1) => {
+    const mx = lerp(x0, x1, .45), my = lerp(y0, y1, .45);
+    line(g, INK, x0, y0, x1, y1, 11); oval(g, INK, x1, y1, 7, 7);
+    line(g, FUR[1], x0, y0, x1, y1, 9); line(g, FUR[2], x0 - 1, y0 - 2, x1 - 1, y1 - 2, 4);
+    line(g, b.sleeve, x0, y0, mx, my, 9);
+    oval(g, FUR[1], x1, y1, 6, 6); oval(g, FUR[2], x1 - 1, y1 - 1, 4, 4);
+  };
+
+  // ---------- 共用的景物 ----------
+  const cloud = (w, cols) => { const c = mk(w, w * .42), g = c.g, h = c.height; for (const [x, y, r] of [[.22, .68, .17], [.4, .48, .22], [.6, .55, .2], [.78, .7, .15], [.5, .76, .24]]) ball(g, w * x, h * .98 - (1 - y) * h * .9, w * r, w * r * .72, cols); g.clearRect(0, h - 2, w, 2); return c; };
+  const leafy = (w, h, cols, seed) => { const c = mk(w, h), g = c.g; for (let i = 0; i < 16; i++) { const a = hash(i, seed) * TAU, r = Math.sqrt(hash(seed, i)) * .62; ball(g, w / 2 + Math.cos(a) * r * w * .42, h / 2 + Math.sin(a) * r * h * .42, w * .19, h * .19, cols); } return inked(c, cols[0]); };
+
+  // ================= 跳繩：操場 =================
+  const jump = S => {
+    const FEET = () => S.H - 30;
+    const bears = bear('gym');
+    const clouds = [cloud(96, ['#9cc6e8', '#d5ebfa', '#ffffff']), cloud(64, ['#9cc6e8', '#d5ebfa', '#ffffff']), cloud(124, ['#9cc6e8', '#d5ebfa', '#ffffff'])];
+    let bg, A0, HOR, kids = [], beat = -1, joyA = 0, joyB = 0, lastTog = {A: 0, B: 0}, cue;
+    const build = () => {
+      const {W, H} = S, c = mk(W, H), g = c.g, M = Math.round(W / 2);
+      A0 = H - 92; HOR = H - 126;
+      fill(g, 0, 0, W, HOR, (x, y) => ramp(['#2f86d6', '#4a9fe6', '#6cb7f0', '#93cef6', '#bfe4fb', '#e6f5fb'], y / HOR, x, y));
+      // 遠方的樹林
+      fill(g, 0, HOR - 46, W, 48, (x, y) => { const top = HOR - 22 - Math.abs(Math.sin(x * .031) * 9 + Math.sin(x * .083 + 2) * 6) - hash(x >> 2, 7) * 5; return y > top ? ramp(['#2d6e55', '#3f8a64', '#5aa577'], 1 - (y - top) / 26, x, y) : null; });
+      // 校舍
+      const bw = Math.min(W - 150, 452), bx = M - (bw >> 1), by = HOR - 92;
+      const wall = (x0, y0, w, h) => fill(g, x0, y0, w, h, (x, y) => y - y0 < 4 ? (y - y0 < 1 ? '#fff3d6' : '#b9563f') : (y >= HOR - 12 ? (y === HOR - 12 ? '#e7b08a' : (x + ((y >> 2) & 1) * 4) % 8 === 0 || y % 4 === 0 ? '#93402f' : '#b9563f') : ramp(['#cfa878', '#e6c794', '#f4dfb3'], .95 - (x - x0) / w * .6 - (y - y0 < 8 ? .4 : 0), x, y)));
+      const win = (x, y) => { R(g, '#8a6a4c', x - 1, y - 1, 17, 18); R(g, '#fff8e6', x, y, 15, 16); fill(g, x + 1, y + 1, 13, 14, (u, v) => (u - x === 7 ? '#fff8e6' : (u + v) % 23 < 5 ? '#d6f1ff' : ramp(['#3c7fb3', '#5aa3d2', '#83c3e6'], 1 - (v - y) / 16, u, v))); R(g, '#c99b69', x - 2, y + 17, 19, 2); };
+      wall(bx, by + 16, bw, HOR - by - 16);
+      for (let f = 0; f < 3; f++) for (let x = bx + 12; x < bx + bw - 22; x += 23) if (Math.abs(x + 8 - M) > 42) win(x, by + 25 + f * 23);
+      wall(M - 37, by - 10, 74, HOR - by + 10);                                        // 中央鐘樓
+      for (let i = 0; i < 18; i++) R(g, i % 3 ? '#b9563f' : '#8f3a2a', M - 39 + i * 2, by - 12 - i, 78 - i * 4, 1);
+      oval(g, INK, M, by + 8, 14, 14); oval(g, '#f7c948', M, by + 8, 13, 13); oval(g, '#fffdf2', M, by + 8, 11, 11);
+      for (let i = 0; i < 12; i++) R(g, '#6b3a0c', M - .5 + Math.sin(i / 12 * TAU) * 9, by + 7.5 - Math.cos(i / 12 * TAU) * 9, 1, 1);
+      const sign = word('DS 科大', 13, '#fff3b8'); R(g, INK, M - 32, by + 27, 64, 17); R(g, '#175c3f', M - 31, by + 28, 62, 15); g.drawImage(sign, M - (sign.width >> 1), by + 27);
+      win(M - 28, by + 50); win(M + 13, by + 50);
+      R(g, '#5d2c22', M - 12, HOR - 24, 24, 24); R(g, '#9ad0ea', M - 10, HOR - 22, 9, 20); R(g, '#9ad0ea', M + 1, HOR - 22, 9, 20); R(g, '#d6f1ff', M - 9, HOR - 21, 2, 12); R(g, '#d6f1ff', M + 2, HOR - 21, 2, 12); R(g, '#f7c948', M - 3, HOR - 11, 1, 3); R(g, '#f7c948', M + 2, HOR - 11, 1, 3);
+      // 草皮、跑道、柏油
+      fill(g, 0, HOR, W, A0 - HOR, (x, y) => {
+        const d = y - HOR;
+        if (d < 9) return hash(x, y) > .86 ? '#8ed06a' : ramp(['#3f8a48', '#57a653', '#6fbd5c'], .2 + d / 12 + (((x + d * 2) >> 5) & 1) * .3, x, y);
+        if (d === 9 || d === 32) return '#f4efe2';
+        if (d < 32) return (d === 14 || d === 22) ? '#f2d6c4' : hash(x, y) > .9 ? '#a3452f' : ramp(['#a8442e', '#c25a3c', '#d2704c'], d / 32, x, y);
+        return '#8e8f94';
+      });
+      fill(g, 0, A0, W, H - A0, (x, y) => {
+        const d = (y - A0) / (H - A0), n = hash(x, y), patch = Math.sin(x * .021 + 1) + Math.sin(y * .07 + x * .012);
+        if (n > .975) return '#9a9ca6'; if (n < .03) return '#33353f';
+        return ramp(['#464954', '#52555f', '#5e616b', '#6b6e78'], .72 - d * .5 + (patch > 1.1 ? -.35 : 0), x, y);
+      });
+      // 柏油上的白線：球場的半圓、邊線；黃色跳格子；裂縫
+      const paintLine = (x, y, col) => { if (hash(x, y) > .16) R(g, col, x, y, 1, 1); };
+      for (let x = 0; x < W; x++) { paintLine(x, A0 + 7, '#e9e9ee'); paintLine(x, A0 + 8, '#e9e9ee'); }
+      for (let a = 0; a < Math.PI; a += .003) for (const r of [0, .012]) paintLine(Math.round(M + Math.cos(a) * 170 * (1 + r)), Math.round(A0 + 8 + Math.sin(a) * 48 * (1 + r)), '#e9e9ee');
+      for (const s of [-1, 1]) for (let i = 0; i < H - A0; i++) { const x = M + s * (W * .41 + i * .9); for (const k of [0, 1, 2]) paintLine(Math.round(x + k), A0 + 8 + i, '#f7c948'); }
+      for (const s of [3, 9, 14, 21]) { let x = hash(s, 1) * W, y = A0 + 14 + hash(s, 2) * 50; for (let i = 0; i < 46; i++) { R(g, '#2b2d36', x, y); x += hash(s, i + 9) > .3 ? 1 : 0; y += hash(i, s) > .6 ? 1 : hash(i, s) < .25 ? -1 : 0; if (y > H - 3) break; } }
+      // 兩側大樹、籃球架、球
+      const tree = (x, y, w, h, sd) => { R(g, '#3b2214', x - 5, y - h * .42, 10, h * .42); R(g, '#6b4426', x - 4, y - h * .42, 4, h * .42); oval(g, 'rgba(20,40,30,.35)', x, y, w * .4, 4); g.drawImage(leafy(w, h * .78, ['#1f5238', '#2f7a45', '#4b9f4e', '#80c95e'], sd), x - w / 2, y - h); };
+      tree(26, HOR + 6, 92, 124, 3); tree(88, HOR + 2, 62, 84, 5); tree(W - 22, HOR + 6, 96, 128, 8); tree(W - 92, HOR + 2, 60, 80, 11);
+      const hoop = x => { R(g, INK, x - 2, HOR - 34, 5, 48); R(g, '#8a93a8', x - 1, HOR - 34, 2, 48); R(g, INK, x - 17, HOR - 56, 35, 25); R(g, '#fff', x - 16, HOR - 55, 33, 23); R(g, '#e63946', x - 7, HOR - 47, 15, 1); R(g, '#e63946', x - 7, HOR - 47, 1, 11); R(g, '#e63946', x + 7, HOR - 47, 1, 11); R(g, '#ff7a2f', x - 7, HOR - 34, 15, 2); for (let i = 0; i < 5; i++) { line(g, '#fff', x - 6 + i * 3, HOR - 32, x - 4 + i * 2, HOR - 22); } };
+      hoop(M - Math.round(bw / 2) + 4); hoop(M + Math.round(bw / 2) - 4);
+      oval(g, 'rgba(10,10,20,.4)', M + 2, A0 + 21, 7, 2); ball(g, M, A0 + 16, 6, 6, ['#a8410f', '#e2702a', '#ffa55c']); R(g, '#5c2408', M - 5, A0 + 16, 11, 1); R(g, '#5c2408', M, A0 + 11, 1, 11);
+      bg = c;
+      // 跑道旁加油的同學
+      kids = [];
+      for (let x = 118; x < W - 118; x += 15) { const i = kids.length, k = mk(15, 27), q = k.g, sk = pick(['#f2c9a0', '#ffdcb5', '#d9a273']), hr = pick(['#241a24', '#4a2c1c', '#6b3d20', '#2c2a3c']), T = TEAM[S.team[x < M ? 'A' : 'B']];
+        R(q, '#39415a', 4, 19, 3, 7); R(q, '#39415a', 8, 19, 3, 7); R(q, T[1], 3, 11, 9, 9); R(q, T[2], 4, 11, 2, 8); R(q, T[0], 11, 12, 1, 8); R(q, sk, 4, 3, 7, 8); R(q, hr, 3, 1, 9, 4); R(q, hr, 3, 4, i % 2 ? 1 : 2, i % 3 ? 4 : 9); R(q, hr, 11, 4, 1, i % 3 ? 3 : 9); R(q, INK, 5, 6, 1, 2); R(q, INK, 9, 6, 1, 2); R(q, '#e88a78', 4, 8); R(q, '#e88a78', 10, 8); R(q, '#8f2a30', 6, 9, 3, 1); R(q, sk, 5, 11, 5, 1);
+        if (i % 5 === 2) { R(q, T[1], 3, 0, 9, 3); R(q, T[0], 2, 3, 8, 1); } else if (i % 5 === 4) { R(q, hr, 1, 4, 2, 4); R(q, hr, 12, 4, 2, 4); R(q, '#ffe27a', 2, 3); R(q, '#ffe27a', 12, 3); } else R(q, 'rgba(255,255,255,.22)', 5, 1, 3, 1);
+        kids.push({x: x + Math.round(rnd(-2, 2)), y: HOR + 12 + (i % 2) * 5, c: inked(k), sk, T, ph: Math.random()}); }
+      kids.sort((a, b) => a.y - b.y);
+    };
+    const rope = (g, th, a, ground) => {
+      const xl = 44 + 32, xr = S.W - 76, yh = FEET() - 42, k = -Math.cos(th), hy = -k * 8;
+      const up = 30 * S.k + 48, dn = 43 + ground;
+      let last = null, len = 0;
+      g.globalAlpha = a;
+      for (let i = 0; i <= 420; i++) {
+        const u = i / 420, f = Math.pow(Math.sin(Math.PI * u), .5), x = lerp(xl, xr, u), y = yh + hy * (1 - f) - f * (k > 0 ? k * up : k * dn) + f * Math.sin(th) * 7;
+        if (last) { const d = Math.hypot(x - last[0], y - last[1]), n = Math.ceil(d); for (let j = 1; j <= n; j++) { const c = (len + d * j / n) % 14 < 7, X = Math.round(lerp(last[0], x, j / n)), Y = Math.round(lerp(last[1], y, j / n)); R(g, INK, X - 1, Y + 2, 3, 1); R(g, c ? '#ff4d5a' : '#fffdf2', X - 1, Y - 1, 3, 3); R(g, c ? '#ffb0a8' : '#ffffff', X - 1, Y - 1, 3, 1); } len += d; }
+        last = [x, y];
+      }
+      g.globalAlpha = 1;
+      return [[xl, yh + hy], [xr, yh + hy]];
+    };
+    let th = 0;
+    return {
+      build,
+      place() {                                      // 兩隊站進繩圈，中間留一點空
+        const {W} = S, L = 112, Rr = W - 112, gap = 34, n = {A: S.side('A').length, B: S.side('B').length}, half = (Rr - L - gap) / 2;
+        for (const k of 'AB') S.row(S.side(k), k === 'A' ? L : W / 2 + gap / 2, k === 'A' ? W / 2 - gap / 2 : Rr, FEET());
+      },
+      size: () => S.fit((S.W - 224 - 34) / 2, 1.95, 24),
+      dom(box) { cue = document.createElement('div'); cue.className = 'scn-cue'; box.appendChild(cue); },
+      state(m, prev) {
+        if (m.phase !== 'play') { cue.textContent = ''; return; }
+        if (m.beat !== beat) {
+          if (beat > 0) {                            // 繩子剛打到地上
+            S.sound('stop');
+            for (let i = 0; i < 46; i++) S.add({x: rnd(110, S.W - 110), y: FEET() + 4, vx: rnd(-26, 26), vy: rnd(-34, -6), g: 60, life: rnd(.25, .6), c: pick(['#c9ccd6', '#9a9ca6', '#e9e9ee']), s: pick([1, 2, 2]), front: 1});
+            setTimeout(() => {                       // 這一拍沒跳：被繩子絆到（等 0.3 秒，網路慢的人可能還在路上）
+              for (const c of S.api.CROWD) { if (c.mark === c.seen && S.winner === undefined) { c.trip = S.t; S.kick(c, 'trip'); } c.mark = c.seen; }
+            }, 300);
+          } else for (const c of S.api.CROWD) c.mark = c.seen;
+          beat = m.beat;
+        }
+        for (const k of 'AB') {
+          const n = m.together[k];
+          if (n > lastTog[k] && prev) {
+            if (k === 'A') joyA = 1.1; else joyB = 1.1;
+            S.sound('coin');
+            const x = S.mid(k), T = TEAM[S.team[k]];
+            S.shout(n > 1 ? `齊跳 ×${n}！` : '全員齊跳！', k, x, FEET() - 76 * S.k + 4);
+            for (let i = 0; i < 34; i++) { const a = rnd(Math.PI, TAU); S.add({x: x + rnd(-60, 60), y: FEET() - 20, vx: Math.cos(a) * rnd(20, 90), vy: Math.sin(a) * rnd(50, 130), g: 130, life: rnd(.6, 1.1), c: pick([T[1], T[2], '#fff3b8']), s: 2, star: i % 3 === 0}); }
+          }
+          lastTog[k] = n;
+        }
+      },
+      back(g, t, dt) {
+        const {W, H, st} = S, M = W / 2, play = st && st.phase === 'play';
+        g.drawImage(bg, 0, 0);
+        // 雲只在天空飄：用校舍上緣以上的範圍
+        g.save(); g.beginPath(); g.rect(0, 0, W, HOR - 112); g.clip();
+        clouds.forEach((c, i) => g.drawImage(c, Math.round((t * (2 + i) + [40, 300, 470][i]) % (W + 140) - 130), [46, 60, 34][i]));
+        g.restore();
+        // 鐘（現在的時間）、屋頂的旗子
+        const by = HOR - 92, now = new Date(), hr = (now.getHours() % 12 + now.getMinutes() / 60) / 12 * TAU, mi = now.getMinutes() / 60 * TAU;
+        line(g, INK, M, by + 8, M + Math.sin(hr) * 5, by + 8 - Math.cos(hr) * 5, 2); line(g, '#c92a36', M, by + 8, M + Math.sin(mi) * 8, by + 8 - Math.cos(mi) * 8);
+        for (const [fx, k] of [[M - 60, 'A'], [M + 60, 'B']]) { R(g, '#6f7688', fx, by - 22, 2, 39); R(g, '#f7c948', fx - 1, by - 25, 4, 3); const T = TEAM[S.team[k]]; for (let i = 0; i < 26; i++) { const w = Math.sin(t * 6 - i * .35) * (i / 12); R(g, T[Math.cos(t * 6 - i * .35) > .2 ? 2 : 1], fx + (k === 'A' ? -i - 1 : i + 2), by - 21 + w, 1, 14); } }
+        // 加油的同學：跟著拍子跳
+        const p = play && st.period_ms ? 1 - Math.max(0, S.left('beat_in')) / st.period_ms : (t * .8) % 1;
+        for (const k of kids) {
+          const joy = (k.x < M ? joyA : joyB) > 0, hop = play || joy ? Math.max(0, Math.sin((p + k.ph * .25) * TAU)) * (joy ? 8 : 4) : Math.max(0, Math.sin(t * 2 + k.ph * 9) - .7) * 4, y = k.y - hop;
+          if (play || joy) { for (const s of [-1, 1]) { const ax = k.x + 8 + s * 6, w = Math.sin(t * 12 + k.ph * 20 + s) * 2; line(g, k.sk, ax, y - 12, ax + s * 2 + w, y - 20, 2); oval(g, k.T[s > 0 ? 1 : 2], ax + s * 2 + w, y - 22, 4, 3); } }
+          g.drawImage(k.c, k.x, Math.round(y - 27));
+        }
+        joyA -= dt; joyB -= dt;
+        // 繩子：一拍轉一整圈，打到地面 = 這一拍結束；往下掃的半圈在人前面，往上回的半圈在人後面
+        const target = play ? p * TAU : 0;
+        th = play ? target : th > .01 && th < TAU - .01 ? th + dt * 3 : 0;
+        S.shadows(FEET());
+        const f = S.f, front = th > Math.PI, lay = front ? f : g;
+        if (play) { rope(lay, th - .34, .14, 3); rope(lay, th - .17, .3, 3); }
+        oval(g, 'rgba(10,10,20,.22)', M, FEET() + 6, (M - 90) * (1 - .25 * Math.max(0, -Math.cos(th))), 3);
+        const hands = [[76, FEET() - 42 + Math.cos(th) * 8], [W - 76, FEET() - 42 + Math.cos(th) * 8]];
+        oval(g, 'rgba(10,10,20,.35)', 44, FEET() + 2, 26, 4); oval(g, 'rgba(10,10,20,.35)', W - 44, FEET() + 2, 26, 4);
+        const bob = play ? Math.abs(Math.cos(th)) * 2 : 0, won = S.winner !== undefined;
+        drawBear(g, bears, 44, FEET() + 3 - bob, t, joyA > 0 || won); drawBear(g, bears, W - 44, FEET() + 3 - bob, t, joyB > 0 || won);
+        arm(g, bears, 24, FEET() - 40 - bob, 20, FEET() - 22 - bob); arm(g, bears, W - 24, FEET() - 40 - bob, W - 20, FEET() - 22 - bob);
+        arm(g, bears, 62, FEET() - 41 - bob, hands[0][0], hands[0][1]); arm(g, bears, W - 62, FEET() - 41 - bob, hands[1][0], hands[1][1]);
+        rope(lay, th, 1, 3);
+        // 絆到的人頭上冒星星
+        for (const c of S.api.CROWD) if (c.trip && t - c.trip < .7) for (let i = 0; i < 3; i++) { const a = t * 9 + i * TAU / 3; S.star(f, c.x + Math.cos(a) * 11, FEET() - 53 * S.k + Math.sin(a) * 3, '#ffe27a'); }
+        if (play) { const on = S.left('beat_in') <= st.window_ms; if (cue.on !== on) { cue.on = on; cue.textContent = on ? '跳！' : '準備…'; cue.classList.toggle('go', on); if (on) S.sound('blip'); } }
+      },
+    };
+  };
+
+  // ================= 開香檳：酒吧 =================
+  const shake = S => {
+    const FEET = () => S.H - 28, BH = 168, BW = 64;
+    const host = bear('bar');
+    let bg, CT, lit = {A: 0, B: 0}, heat = {A: 0, B: 0}, show = {A: 0, B: 0}, popped = {}, spray = {A: 0, B: 0}, corks = [], glass = {}, neon, discoDots = [], flash = 0;
+    const half = y => y < 46 ? 8.5 : y < 78 ? lerp(8.5, 29, .5 - .5 * Math.cos((y - 46) / 32 * Math.PI)) : y > BH - 6 ? 29 - (y - BH + 6) * .8 : 29;       // 瓶子半寬
+    const bottle = (k) => {
+      const T = TEAM[S.team[k]], m = BW / 2, inside = (x, y, e = 0) => Math.abs(x - m + .5) < half(y) - e && y < BH - e;
+      const empty = mk(BW, BH), full = mk(BW, BH), over = mk(BW, BH);
+      fill(empty.g, 0, 8, BW, BH - 8, (x, y) => !inside(x, y) ? null : !inside(x, y, 1.6) ? '#0c2a1c' : ramp(['#0f3a26', '#17553a', '#22724a', '#2f9460'], .62 - (x - m) / half(y) * .42, x, y));
+      fill(full.g, 0, 8, BW, BH - 8, (x, y) => !inside(x, y, 2.6) ? null : ramp(['#a8650f', '#d8921c', '#f2b632', '#ffd45a', '#ffeb9a'], .6 - (x - m) / half(y) * .4 + (1 - y / BH) * .15, x, y));
+      const o = over.g;
+      fill(o, 0, 8, BW, 42, (x, y) => inside(x, y) ? (!inside(x, y, 1.2) || y === 49 ? INK : y > 42 && (x + y) % 5 === 0 ? '#fff3b8' : ramp([T[0], T[1], T[2]], .55 - (x - m) / 9 * .55 + (hash(x, y >> 1) - .5) * .3, x, y)) : null);   // 瓶口的箔紙＝隊伍顏色
+      R(o, INK, m - 11, 14, 22, 6); R(o, '#f7c948', m - 10, 15, 20, 4); R(o, '#fff3b8', m - 9, 15, 7, 1); R(o, '#a8650f', m - 10, 18, 20, 1);
+      fill(o, 0, 98, BW, 46, (x, y) => inside(x, y, 1.6) ? (y < 100 || y > 141 ? '#a8650f' : y < 102 || y > 139 ? '#ffd45a' : ramp(['#d9c7a0', '#f4e7c6', '#fffaf0'], .8 - (x - m) / 29 * .4, x, y)) : null);           // 標籤
+      R(o, T[1], m - 25, 105, 50, 18); const n = word(S.api.NAMES[k], 15, '#fff'); o.drawImage(n, 0, 0, n.width, n.height, Math.round(m - Math.min(48, n.width) / 2), 104, Math.min(48, n.width), n.height);
+      const ch = word('CHAMPAGNE', 7, '#6b3a0c', "900 {}px Georgia, serif"); o.drawImage(ch, Math.round(m - ch.width / 2), 124); for (let i = 0; i < 3; i++) S.star(o, m - 9 + i * 9, 136, '#c98a1c');
+      for (const [x, y, h] of [[10, 80, 15], [10, 146, 14], [13, 78, 8]]) R(o, 'rgba(255,255,255,.65)', x, y, 2, h);
+      return {empty, full, over};
+    };
+    const cork = (() => { const c = mk(22, 18), g = c.g; ball(g, 11, 6, 9, 6, ['#8a5a2c', '#c08a4e', '#e6bd84']); R(g, '#c08a4e', 5, 7, 12, 10); R(g, '#e6bd84', 6, 7, 3, 10); R(g, '#8a5a2c', 15, 7, 2, 10); R(g, '#f7c948', 2, 5, 18, 1); return inked(c); })();
+    const X = k => S.W / 2 + (k === 'A' ? -72 : 72);
+    const build = () => {
+      const {W, H} = S, c = mk(W, H), g = c.g, M = Math.round(W / 2);
+      CT = H - 104;                                                                     // 吧台桌面
+      fill(g, 0, 0, W, H, (x, y) => { const p = x % 46; return y > CT + 60 ? null : p < 1 ? '#180d1e' : p < 2 ? '#4a2740' : ramp(['#241226', '#331a33', '#42223e'], .7 - y / H * .7 + Math.sin(y * .5 + Math.sin(x * .2) * 2) * .06, x, y); });
+      // 酒櫃
+      const sw = 300, sx = M - 150, sy = 58;
+      R(g, INK, sx - 8, sy - 8, sw + 16, CT - sy + 8); R(g, '#7a4320', sx - 7, sy - 7, sw + 14, CT - sy + 7); R(g, '#b06a35', sx - 7, sy - 7, sw + 14, 2); R(g, '#2c1420', sx, sy, sw, CT - sy);
+      const rows = Math.max(2, Math.floor((CT - sy - 6) / 44)), rh = Math.floor((CT - sy) / rows);
+      for (let r = 0; r < rows; r++) {
+        const y0 = sy + r * rh, yb = y0 + rh - 5;
+        fill(g, sx, y0, sw, rh - 4, (x, y) => ramp(r % 2 ? ['#24304f', '#2f5580', '#3f86a8', '#7fd0d8'] : ['#4a1f2a', '#8f4020', '#d2762a', '#ffc45e'], (y - y0) / rh * 1.05 - Math.abs(((x - sx) % 100) - 50) / 160, x, y));
+        for (let x = sx + 6, i = 0; x < sx + sw - 12; i++) {
+          const ty = Math.floor(hash(i, r + 4) * 5), bh = [26, 30, 22, 28, 18][ty], bw = [9, 8, 12, 10, 13][ty], col = [['#0d3b2a', '#1f7a4e', '#6fd08f'], ['#4a1010', '#a32626', '#ff8a6b'], ['#5c3208', '#b8701c', '#ffcf6b'], ['#142a5c', '#2f62b8', '#9cc8ff'], ['#3d1650', '#8240a8', '#d79cff'], ['#6f7688', '#c4cede', '#ffffff']][Math.floor(hash(r + 9, i) * 6)];
+          const nk = Math.max(3, bw - 6), b0 = yb - bh;
+          R(g, INK, x - 1, b0 + 9, bw + 2, bh - 9); R(g, INK, x + (bw - nk) / 2 - 1, b0 - 1, nk + 2, 11);
+          R(g, col[1], x, b0 + 10, bw, bh - 10); R(g, col[2], x + 1, b0 + 11, 2, bh - 13); R(g, col[0], x + bw - 2, b0 + 10, 2, bh - 10); R(g, col[1], x + (bw - nk) / 2, b0 + 2, nk, 9); R(g, '#f7c948', x + (bw - nk) / 2, b0, nk, 3);
+          if (ty !== 1) { R(g, '#fff3d6', x + 1, b0 + 16, bw - 2, 6); R(g, col[0], x + 2, b0 + 18, bw - 4, 1); }
+          x += bw + 4 + Math.floor(hash(i, r) * 4);
+        }
+        R(g, '#b06a35', sx, yb, sw, 2); R(g, '#5d2f17', sx, yb + 2, sw, 3); R(g, 'rgba(255,220,140,.5)', sx, yb - 1, sw, 1);
+      }
+      // 掛在牆上的畫、酒標
+      const pic = (x, y, f) => { R(g, INK, x - 1, y - 1, 42, 34); R(g, '#c98a1c', x, y, 40, 32); R(g, '#fff3b8', x, y, 40, 1); R(g, '#1b2a44', x + 3, y + 3, 34, 26); f(x + 20, y + 16); };
+      pic(M - 262, 128, (x, y) => { R(g, '#7a1f2a', x - 8, y - 8, 11, 10); R(g, '#e8505a', x - 8, y - 5, 11, 6); R(g, '#fff', x - 3, y + 2, 1, 7); R(g, '#fff', x - 6, y + 9, 7, 1); ball(g, x + 9, y + 3, 5, 5, ['#4a7a2a', '#86c24a']); });
+      pic(M + 222, 128, (x, y) => { R(g, '#f2b632', x - 7, y - 6, 11, 15); R(g, '#fffdf2', x - 8, y - 9, 13, 5); R(g, '#ffe98a', x - 5, y - 3, 2, 10); R(g, '#fff', x + 4, y - 3, 4, 1); R(g, '#fff', x + 7, y - 3, 1, 8); R(g, '#fff', x + 4, y + 4, 4, 1); });
+      // 吧台
+      fill(g, 0, CT, W, 62, (x, y) => { const d = y - CT; if (d < 1) return '#ffcf8a'; if (d < 8) return ramp(['#7a3d1c', '#a85c2c', '#cf8445'], .9 - d / 9 + Math.sin(x * .12 + Math.sin(x * .03) * 3) * .15, x, y); if (d < 10) return '#2b1410'; const p = x % 64; if (d > 14 && d < 50 && p > 6 && p < 58) return p < 8 || d < 16 ? '#2f1610' : p > 55 || d > 47 ? '#9a5a30' : ramp(['#4a2416', '#5f3120', '#74402a'], .6 - (d - 14) / 60 + Math.sin(y * .7 + Math.sin(x * .1)) * .1, x, y); return ramp(['#5a2d1a', '#6f3a22'], .5 - d / 80, x, y); });
+      R(g, '#6b3a0c', 0, CT + 53, W, 3); R(g, '#ffd45a', 0, CT + 53, W, 1);
+      // 木地板＋倒影
+      fill(g, 0, CT + 58, W, H - CT - 58, (x, y) => { const d = y - CT - 58, row = Math.floor(d / 9), off = row * 37; return d < 2 ? '#150a14' : d % 9 === 0 ? '#1f0f18' : (x + off) % 92 === 0 ? '#1f0f18' : ramp(['#3a1d20', '#4d2826', '#63352d', '#7a4436'], .3 + hash((x + off) / 92 | 0, row) * .35 + Math.sin(x * .07 + row * 4 + Math.sin(x * .019) * 3) * .12 + d / 140, x, y); });
+      // 桌上的杯子
+      const cup = (x, f) => { const y = CT + 1; R(g, 'rgba(255,255,255,.85)', x, y - 13, 1, 8); R(g, 'rgba(255,255,255,.85)', x + 7, y - 13, 1, 8); R(g, f, x + 1, y - 11, 6, 6); R(g, '#fff', x + 2, y - 11, 1, 5); R(g, 'rgba(255,255,255,.85)', x + 3, y - 5, 2, 5); R(g, '#fff', x + 1, y, 6, 1); };
+      for (const [d, f] of [[-236, '#ffd45a'], [-222, '#ff7d78'], [-140, '#8ee6b0'], [-30, '#ffd45a'], [24, '#ffd45a'], [136, '#ff9ad0'], [216, '#ffd45a'], [232, '#9cc8ff']]) cup(M + d, f);
+      bg = c; neon = {a: word('CHEERS!', 24, '#ff5fa8', "italic 900 {}px 'Arial Rounded MT Bold', sans-serif"), a2: word('CHEERS!', 24, '#ffe0f0', "italic 700 {}px 'Arial Rounded MT Bold', sans-serif"), b: word('DS BAR', 24, '#39d8e8'), b2: word('DS BAR', 24, '#e0fdff', "700 {}px 'Arial Rounded MT Bold', sans-serif")};
+      glass = {A: bottle('A'), B: bottle('B')};
+      discoDots = [...Array(44)].map((_, i) => ({a: hash(i, 1) * TAU, r: .25 + hash(i, 2) * .9, y: hash(i, 3), c: ['#ff4fa8', '#2fc8ff', '#ffb52e', '#9a5cff'][i & 3]}));
+    };
+    return {
+      build,
+      size: () => S.fit(S.W / 2 - 108 - 14, 1.9, 25),
+      place() { S.row(S.side('A'), 14, S.W / 2 - 108, FEET()); S.row(S.side('B'), S.W / 2 + 108, S.W - 14, FEET()); },
+      panels(p, s) { for (const k of 'AB') { p[k].big = s.heat[k] >= 1 ? '開瓶！' : Math.floor(s.heat[k] * 100) + '%'; p[k].bar = s.heat[k]; } return p; },
+      state(m, prev) {
+        for (const k of 'AB') {
+          if (prev && m.heat[k] > heat[k]) lit[k] = .35;
+          heat[k] = m.heat[k];
+          if (heat[k] >= 1 && !popped[k]) {                                           // 砰！
+            popped[k] = S.t; spray[k] = prev ? 5 : .1; flash = 1;
+            corks.push({x: X(k), y: FEET() - BH, vx: k === 'A' ? 60 : -60, vy: -240, r: 0});
+            if (prev) { S.sound('pop'); S.sound('boom'); S.sound('cheer'); }
+          }
+        }
+      },
+      back(g, t, dt) {
+        const {W, H, st} = S, M = W / 2, play = st && st.phase === 'play', f = S.f, top = Math.max(heat.A, heat.B);
+        g.drawImage(bg, 0, 0);
+        // 霓虹燈（偶爾閃一下）
+        const flick = Math.sin(t * 31) > .2 && (t % 7) < .35 ? .35 : 1;
+        for (const [n, n2, x, col, a] of [[neon.a, neon.a2, M - 236, '#ff3d94', flick], [neon.b, neon.b2, M + 238, '#1fc8e0', .85 + Math.sin(t * 3) * .15]]) {
+          glow(g, col, x, 90, 92, .5 * a); g.globalAlpha = a; g.drawImage(n, Math.round(x - n.width / 2), 74); g.globalAlpha = a * .75; g.drawImage(n2, Math.round(x - n2.width / 2), 74); g.globalAlpha = 1;
+          R(g, col, x - n.width / 2, 106, n.width, 2); R(g, '#fff', x - n.width / 2, 106, n.width, 1);
+        }
+        // 迪斯可球的光點；快開瓶時轉得更快、更亮
+        const sp = .25 + top * .9; S.spin = (S.spin || 0) + dt * sp;
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (const d of discoDots) { const a = d.a + S.spin, x = M + Math.sin(a) * W * .62 * d.r, y = 40 + d.y * (H - 60); if (Math.cos(a) > -.2) { g.globalAlpha = (.1 + top * .14) * Math.min(1, Math.cos(a) + .35); oval(g, d.c, x, y, 9 + d.r * 4, 5); g.globalAlpha *= .7; oval(g, d.c, x, y, 5, 3); } }
+        g.restore();
+        // 酒保
+        const joy = S.winner !== undefined || popped.A || popped.B, bob = Math.sin(t * (play ? 8 : 2)) * (play ? 1.5 : .6);
+        g.save(); g.beginPath(); g.rect(0, 0, W, CT); g.clip();
+        drawBear(g, host, M, CT + 42 + bob, t, joy || top > .6);
+        if (joy) { const w = Math.sin(t * 12) * 4; arm(g, host, M - 19, CT - 1 + bob, M - 36 - w, CT - 34); arm(g, host, M + 19, CT - 1 + bob, M + 36 + w, CT - 34); }
+        g.restore();
+        if (!joy) {                                                                  // 擦杯子；快爆了就把雙手撐在桌上
+          if (top < .88) { const a = t * 5; arm(g, host, M - 19, CT - 2, M - 8, CT - 9); arm(g, host, M + 19, CT - 2, M + 7 + Math.cos(a) * 3, CT - 11 + Math.sin(a) * 2); R(g, 'rgba(230,245,255,.9)', M - 6, CT - 20, 10, 12); R(g, '#fff', M - 5, CT - 19, 2, 9); R(g, '#e63946', M + 2 + Math.cos(a) * 3, CT - 14 + Math.sin(a) * 2, 8, 6); }
+          else { arm(g, host, M - 19, CT - 2, M - 24, CT + 2); arm(g, host, M + 19, CT - 2, M + 24, CT + 2); }
+        }
+        // 吊燈：燈罩＋光錐
+        for (const x of [M - 210, M - 108, M + 108, M + 210]) { const s = Math.sin(t * .9 + x) * 1.5; line(g, INK, x, 0, x + s, 56, 1); g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .07 + flash * .1; g.fillStyle = '#ffc46b'; g.beginPath(); g.moveTo(x - 9 + s, 66); g.lineTo(x + 9 + s, 66); g.lineTo(x + 62, H); g.lineTo(x - 62, H); g.fill(); g.restore(); for (let i = 0; i < 10; i++) R(g, i < 2 ? '#f7c948' : i % 3 ? '#1f6b52' : '#2f8f6c', x + s - 3 - i, 56 + i, 6 + i * 2, 1); R(g, '#fff3b8', x + s - 7, 66, 14, 3); glow(g, '#ffb84f', x + s, 68, 26, .55); }
+        S.shadows(FEET());
+        // 兩支大香檳
+        for (const k of 'AB') {
+          const G = glass[k], x = X(k), h = heat[k], T = TEAM[S.team[k]], on = lit[k] > 0, by = FEET() + 2;
+          lit[k] -= dt; show[k] += (h - show[k]) * Math.min(1, dt * 10);
+          oval(g, 'rgba(8,4,12,.5)', x, by, 40, 5);
+          if (h > .5) glow(g, popped[k] ? '#fff3b8' : T[1], x, by - 80, 110, (h - .5) * .9);
+          const amp = on && !popped[k] ? 1 + h * 2.6 : 0, rot = Math.sin(t * (22 + h * 24)) * amp * .014, jx = Math.sin(t * 37) * amp * .5;
+          g.save(); g.translate(Math.round(x + jx), by); g.rotate(rot); g.translate(-BW / 2, -BH);
+          g.drawImage(G.empty, 0, 0);
+          const lv = popped[k] ? Math.max(.45, 1 - (t - popped[k]) * .13) : show[k], yl = lerp(BH - 8, 50, lv);                // 液面
+          for (let cx = 0; cx < BW; cx += 2) { const y = Math.round(yl + Math.sin(cx * .22 + t * (on ? 16 : 3)) * (on ? 1.5 + h * 2 : .7)); g.drawImage(G.full, cx, y, 2, BH - y, cx, y, 2, BH - y); if (lv > .02) { const fh = 2 + h * 9 * (on || popped[k] ? 1 : .6); for (let i = 0; i < fh; i++) if (Math.abs(cx - BW / 2 + 1) < half(y - i) - 3 && y - i > 46) R(g, hash(cx + (t * 8 | 0), i) > .3 ? '#fffdf2' : '#ffe9b0', cx, y - i, 2, 1); } }
+          for (let i = 0; i < 8 + h * 34; i++) { const s = hash(i, 5) * .6 + .3, q = (hash(i, 6) + t * s * (on ? 1.6 : .4)) % 1, y = lerp(BH - 8, yl, q), bx = BW / 2 + (hash(i, 7) - .5) * 1.7 * (half(y) - 5) + Math.sin(t * 6 + i) * 1; if (y > yl) R(g, i % 3 ? '#fffbe0' : '#fff', bx, y, i % 4 ? 1 : 2, i % 4 ? 1 : 2); }
+          g.drawImage(G.over, 0, 0);
+          if (!popped[k]) g.drawImage(cork, BW / 2 - 12, -5 - (h > .88 ? Math.abs(Math.sin(t * 30)) * 3 : h > .65 ? 1 : 0));
+          g.restore();
+          if (h > .65 && !popped[k] && Math.random() < dt * 40 * h) S.add({x: x + rnd(-9, 9), y: by - BH + 8, vx: rnd(-30, 30), vy: rnd(-70, -20), g: 160, life: .6, c: '#fffdf2', s: pick([1, 2]), front: 1});       // 快爆了：瓶口滋滋冒泡
+          if (popped[k]) {
+            spray[k] -= dt;
+            if (spray[k] > 0) { const pw = Math.min(1, spray[k] / 2.5); for (let i = 0; i < dt * 420; i++) { const a = -Math.PI / 2 + rnd(-.5, .5) * (.6 + .4 * Math.sin(t * 3)), v = rnd(110, 290) * (.45 + .55 * pw); S.add({x: x + rnd(-6, 6), y: by - BH + 8, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 230, life: rnd(1, 1.9), c: pick(['#ffffff', '#fffdf2', '#ffeeb8', '#ffd45a']), s: pick([1, 2, 2, 3]), front: 1, floor: FEET() + rnd(-4, 22)}); } }
+            const run = clamp((t - popped[k]) * 1.1); for (let i = -11; i < 12; i++) { const l = run * (26 + hash(i + 20, 3) * 60), yy = by - BH + 6; R(g, i % 3 ? '#fffdf2' : '#ffe9b0', x + i * (1 + (l > 44 ? (l - 44) * .012 : 0)), yy, 2, Math.abs(i) > 8 ? l : l * .35); } ball(g, x, by - BH + 6, 13, 7 + Math.sin(t * 9) * 1.5, ['#ffe9b0', '#fffdf2', '#ffffff']);
+            const pud = clamp((t - popped[k]) * .5); oval(g, 'rgba(255,240,190,.75)', x, by + 1, 46 * pud, 6 * pud); oval(g, 'rgba(255,255,255,.7)', x - 6, by, 32 * pud, 3 * pud);
+          }
+        }
+        for (const c of corks) { c.vy += 210 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.r += dt * 11; if (c.y > FEET() + 6) { c.y = FEET() + 6; c.vy *= -.45; c.vx *= .6; } f.save(); f.translate(Math.round(c.x), Math.round(c.y)); f.rotate(Math.abs(c.vy) < 12 && c.y > FEET() ? 1.5 : c.r); f.drawImage(cork, -12, -10); f.restore(); }
+        if (flash > 0) { f.fillStyle = `rgba(255,250,225,${(flash * .75).toFixed(2)})`; f.fillRect(0, 0, W, H); flash -= dt * 2.4; }
+      },
+    };
+  };
+
+  // ================= 拔河：夕陽沙灘 =================
+  const tug = S => {
+    const FEET = () => S.H - 34, WIN = 46;                                              // 繩結離中線 46 格 = 拉過線
+    const judge = bear('ref');
+    let bg, props, HOR, SH, pos = 0, aim = 0, knot, ended = 0, hold = 0;
+    const crab = [0, 1].map(k => { const c = mk(26, 16), g = c.g; ball(g, 13, 9, 8, 5, ['#8f1f16', '#d8432c', '#ff7f5c']); for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) line(g, '#b5301f', 13 + s * (5 + i), 11, 13 + s * (9 + i), 14 - (i + k) % 2); line(g, '#b5301f', 13 + s * 7, 8, 13 + s * 10, 5 - k); ball(g, 13 + s * 10, 3 + (1 - k), 2.6, 2.6, ['#d8432c', '#ff7f5c']); R(g, '#fff', 13 + s * 3 - 1, 2, 2, 3); R(g, INK, 13 + s * 3 - (s < 0 ? 0 : 1), 3, 1, 1); } return inked(c, '#3d0f0c'); });
+    const build = () => {
+      const {W, H} = S, c = mk(W, H), g = c.g, M = Math.round(W / 2);
+      HOR = H - 168; SH = H - 122;                                                       // 海平線、沙灘開始的地方
+      fill(g, 0, 0, W, HOR, (x, y) => ramp(['#2c1f5c', '#4a2a78', '#7a3688', '#b84a86', '#e8646e', '#ff8f57', '#ffbe5c', '#ffe08a'], y / HOR * 1.02 - Math.abs(x - M) / W * .12, x, y));
+      for (let i = 0; i < 46; i++) { const y = hash(i, 4) * HOR * .42; R(g, hash(i, 5) > .6 ? '#fff' : '#c9a8e8', hash(i, 3) * W, y); }
+      // 夕陽（帶橫條）
+      fill(g, M - 46, HOR - 46, 93, 46, (x, y) => { const dx = x - M, dy = y - HOR + 4; if (dx * dx + dy * dy > 1764) return null; const d = y - HOR + 46; return (d > 24 && d % 7 < (d - 18) / 9) ? null : ramp(['#ff7a4a', '#ffa84f', '#ffd86b', '#fff3b8'], 1 - d / 48, x, y); });
+      // 長條的雲
+      for (let i = 0; i < 15; i++) { const x = hash(i, 11) * W, y = 60 + hash(i, 12) * (HOR - 92), w = 26 + hash(i, 13) * 74; for (let k = 0; k < 4; k++) { const ww = w * (1 - Math.abs(k - 1.6) * .28); R(g, k < 2 ? '#ffb38a' : '#c45a8a', x - ww / 2 + hash(i, k) * 8, y + k, ww, 1); } }
+      // 島
+      const isle = (cx, w, h) => fill(g, cx - w, HOR - h, w * 2, h, (x, y) => { const u = Math.abs(x - cx) / w, top = HOR - h * (1 - u * u) * (.75 + .25 * Math.sin(x * .21) * .5 + .12); return y > top ? ramp(['#3a2358', '#553070', '#7a3f80'], 1 - (y - top) / h, x, y) : null; });
+      isle(120, 74, 26); isle(168, 44, 15); isle(W - 106, 88, 21);
+      // 海
+      fill(g, 0, HOR, W, SH - HOR, (x, y) => { const d = y - HOR; return d < 1 ? '#ffe9b0' : ramp(['#5a3a8a', '#4a58a8', '#3a80b8', '#48b0c4', '#7adcd0'], d / (SH - HOR) + Math.sin(x * .09 + y * 1.7) * .06, x, y); });
+      // 沙
+      fill(g, 0, SH, W, H - SH, (x, y) => { const d = (y - SH) / (H - SH), n = hash(x, y); if (n > .985) return '#fff0c9'; if (n < .02) return '#a8703f'; const w = Math.sin(x * .05 + Math.sin(y * .16) * 2.2 + y * .5); return ramp(['#b87e4a', '#cf9a5f', '#e3b577', '#f1cd92'], d < .1 ? .12 + d * 4 : .68 - d * .28 + (w > .8 ? -.28 : w < -.86 ? .22 : 0), x, y); });
+      // 後面的遮陽傘、躺椅、衝浪板
+      props = mk(W, H);
+      { const g = props.g;                                                               // 獨立一層：海浪畫在它們後面
+      const umb = (x, y, a, b) => { oval(g, 'rgba(90,40,40,.35)', x + 6, y + 1, 28, 4); line(g, '#6b3a0c', x, y, x, y - 46, 2); for (let i = 0; i < 19; i++) { const w = Math.round(29 * Math.sqrt(1 - Math.pow(1 - i / 18, 2))); for (let u = -w; u <= w; u++) R(g, i === 18 || Math.abs(u) === w ? INK : Math.floor((u / (w + 1) + 1) * 3.5) % 2 ? (u > w * .4 ? b[0] : b[1]) : (u > w * .4 ? a[0] : a[1]), x + u, y - 60 + i); } R(g, '#f7c948', x - 1, y - 63, 3, 3); };
+      const board = (x, y, cs) => { fill(g, x - 8, y - 52, 17, 54, (u, v) => { const k = Math.sin(clamp((v - y + 52) / 60) * Math.PI) * 8, e = Math.abs(u - x); return e > k ? null : e > k - 1.2 ? INK : e < 1 ? cs[2] : v - y + 52 > 30 && v - y + 52 < 37 ? cs[2] : cs[u < x ? 0 : 1]; }); };
+      umb(118, SH + 16, ['#b01c2a', '#e63946'], ['#d9c7b0', '#fffdf2']); umb(W - 128, SH + 16, ['#17688f', '#2f9ec4'], ['#d9c7b0', '#fffdf2']);
+      board(166, SH + 12, ['#ffd45a', '#e0a226', '#e63946']); board(184, SH + 14, ['#6fe0c8', '#37b0a0', '#fffdf2']); board(W - 176, SH + 13, ['#ff9ad0', '#d8629f', '#fffdf2']);
+      for (const [x, y] of [[26, SH + 34], [W - 26, SH + 34]]) ball(g, x, y + 3, 24, 6, ['#b87e4a', '#e3b577', '#f1cd92']); }
+      for (const [x, y] of [[214, SH + 70], [W - 232, SH + 44], [70, SH + 98], [W - 60, SH + 104]]) { S.star(g, x, y, '#ff8a5c'); R(g, '#ffd0b0', x, y); }
+      for (let i = 0; i < 16; i++) { const x = hash(i, 31) * W, y = SH + 22 + hash(i, 32) * 94; R(g, '#fff6e0', x, y, 3, 2); R(g, '#d9a58a', x, y + 2, 3, 1); }
+      // 場地：中線和兩隊的終點線（畫在沙上的溝）
+      const rut = (x, w, col, hi) => { for (let y = FEET() - 22; y < H; y++) { R(g, '#8a5a30', x - w / 2 - 1 + (hash(1, y) > .5 ? 1 : 0), y, w + 2, 1); R(g, hash(x | 0, y) > .12 ? col : hi, x - w / 2, y, w, 1); } };
+      rut(M, 4, '#fffdf2', '#e3d0ae'); for (const k of 'AB') { const T = TEAM[S.team[k]]; rut(M + (k === 'A' ? -WIN : WIN), 4, T[1], T[2]); }
+      bg = c;
+    };
+    // 椰子樹：樹幹弧形，葉子隨風擺
+    const drawPalm = (g, x, y, h, dir, t) => {
+      let px = x, py = y;
+      for (let i = 0; i <= h; i++) { const u = i / h, w = lerp(13, 7, u); px = x + dir * u * u * h * .3; py = y - i; R(g, INK, px - w / 2 - 1, py, w + 2, 1); R(g, i % 8 < 2 ? '#4a2a24' : '#7a4a34', px - w / 2, py, w, 1); R(g, i % 8 < 2 ? '#6b3f30' : '#b0764a', px - w / 2 + 1, py, w * .3, 1); }
+      const fr = [...Array(9)].map((_, i) => [-Math.PI * (.02 + i / 8 * .96), 46 + (i % 2) * 12]);
+      for (const pass of [0, 1]) for (const [a0, l] of fr) { const a = a0 + Math.sin(t * 1.1 + a0 * 3) * .05; for (let i = 0; i < l; i++) { const u = i / l, lx = px + Math.cos(a) * i, ly = py + Math.sin(a) * i * .62 + u * u * 34, bl = Math.sin(Math.min(1, u * 1.25) * Math.PI * .8 + .25) * 12 + 1; if (!pass) R(g, '#12352f', lx - 1, ly - 2, 3, bl + 3); else { R(g, i % 4 === 3 ? '#17493a' : '#2a7a4a', lx, ly, 1, bl); R(g, '#63b35c', lx, ly - 1, 1, 2); } } }
+      for (const d of [-6, 1, 7]) ball(g, px + d, py + 4, 5, 5, ['#3d2015', '#6b3f22', '#a8703f']);
+    };
+    return {
+      build,
+      size: () => S.fit(S.W / 2 - WIN - 62, 1.9, 29),
+      dom(box) { knot = document.createElement('div'); knot.className = 'knot scn-knot'; box.appendChild(knot); },
+      place() {
+        const {W} = S, ry = FEET() - 25 * S.k;
+        for (const k of 'AB') {
+          const team = S.side(k), dir = k === 'A' ? -1 : 1, room = W / 2 - WIN - 60 - 20, gap = Math.min(33 * S.k, room / Math.max(1, team.length - 1));
+          team.forEach((c, i) => { c.home = W / 2 + dir * (60 + i * gap); const o = c.sp.el.parentNode; o.classList.add('on-rope'); o.style.bottom = (S.H - ry) * S.px + 'px'; c.feet = FEET(); });
+        }
+        knot.style.setProperty('--z', S.k * S.px * 1.05);
+      },
+      state(m, prev) { aim = m.pos / 100 * WIN; if (!prev) pos = aim; },
+      act(c) {                                                                          // 有人用力：腳邊噴沙
+        const dir = c.side === 'A' ? 1 : -1;
+        for (let i = 0; i < 4; i++) S.add({x: c.x + dir * rnd(2, 16) * S.k, y: FEET() + rnd(-1, 2), vx: dir * rnd(8, 60), vy: rnd(-60, -14), g: 150, life: rnd(.3, .65), c: pick(['#f1cd92', '#e3b577', '#fff0c9', '#cf9a5f']), s: pick([1, 2, 2, 3]), front: 1});
+      },
+      back(g, t, dt) {
+        const {W, H, st} = S, M = W / 2, f = S.f, play = st && st.phase === 'play';
+        hold += ((play ? 1 : 0) - hold) * Math.min(1, dt * 12);                            // 開賽才把繩子拉起來，平常躺在沙上
+        const ry = lerp(FEET() - 2, FEET() - 25 * S.k, hold); knot.style.bottom = (H - ry) * S.px + 'px';
+        pos += (aim - pos) * Math.min(1, dt * 9);
+        const jig = play ? Math.sin(t * 34) * .7 : 0;
+        g.drawImage(bg, 0, 0);
+        // 海面：夕陽的倒影、一道道往岸邊推的浪
+        for (let y = HOR + 2; y < SH; y += 2) { const d = y - HOR, w = 10 + d * .9; for (let i = 0; i < 5; i++) { const x = M + Math.sin(i * 2.1 + y * 1.3 + t * 1.6) * w; R(g, i % 2 ? '#ffd86b' : '#ffb070', x - 3, y, 4 + hash(y, i) * 8, 1); } }
+        for (let i = 0; i < 5; i++) { const q = (t * .07 + i / 5) % 1, y = HOR + 4 + q * q * (SH - HOR - 6); g.globalAlpha = .25 + q * .6; for (let x = 0; x < W; x += 4) if (Math.sin(x * .045 + i * 7) + Math.sin(x * .017 + i * 3 + t * .4) > -.1 + (1 - q) * .7) R(g, '#f4ffff', x, y + Math.sin(x * .06 + i) * (1 + q * 2), 4, q > .6 ? 2 : 1); g.globalAlpha = 1; }
+        const tide = Math.sin(t * .8) * 4 + 4;
+        for (let x = 0; x < W; x += 2) { const y = SH + tide + Math.sin(x * .03 + t * .5) * 2.5 + Math.sin(x * .11) * 1.2; R(g, '#8f6038', x, SH + 12 + Math.sin(x * .03) * 2, 2, 1); R(g, '#6fd0cc', x, SH - 2, 2, y - SH + 2); R(g, '#a8efe6', x, y - 3, 2, 2); R(g, '#ffffff', x, y - 1, 2, 2 + (hash(x, 3) > .6 ? 1 : 0)); }
+        // 海鷗、帆船
+                for (let i = 0; i < 4; i++) { const x = (t * (9 + i * 2) + i * 190) % (W + 40) - 20, y = 66 + i * 12 + Math.sin(t + i) * 4, w = Math.sin(t * 6 + i * 2) * 3; line(g, '#fff6ee', x - 6, y - w, x, y); line(g, '#fff6ee', x, y, x + 6, y - w); R(g, '#fff', x - 1, y, 3, 1); }
+        { const x = (t * 3 + W * .62) % (W + 60) - 30, y = HOR + 5 + Math.sin(t * 1.3) * .8; R(g, '#3a1a2c', x - 11, y, 22, 2); R(g, '#3a1a2c', x - 9, y + 2, 18, 2); for (let i = 0; i < 20; i++) { R(g, '#fff0d8', x + 1, y - 22 + i, i * .55, 1); R(g, '#f0b8a0', x - 1 - i * .4, y - 20 + i, i * .4, 1); } }
+        drawPalm(g, 30, SH + 36, 130, 1, t); drawPalm(g, W - 30, SH + 36, 120, -1, t + 2); g.drawImage(props, 0, 0);
+        // 裁判：站在中線後面，哪一隊領先就舉哪邊的旗
+        const jy = FEET() - 26, lead = Math.abs(pos) < 3 ? 0 : Math.sign(pos), won = S.winner, joy = won !== undefined, bob = play ? Math.abs(Math.sin(t * 7)) * 2 : 0;
+        oval(g, 'rgba(90,45,40,.4)', M, jy + 1, 27, 4); drawBear(g, judge, M, jy - bob, t, joy);
+        for (const s of [-1, 1]) {
+          const k = s < 0 ? 'A' : 'B', T = TEAM[S.team[k]], up = joy ? won === k : play && lead === s, sx = M + s * 19, sy = jy - 41 - bob, hx = M + s * (up ? 37 : 32), hy = up ? jy - 72 + Math.sin(t * 14) * 3 : jy - 24 + Math.sin(t * 2 + s);
+          const tx = hx + s * (up ? 3 : 8), ty = hy - (up ? 30 : 25); line(g, INK, hx, hy + 5, tx, ty, 3); line(g, '#e6d3b0', hx, hy + 5, tx, ty, 1);
+          for (let i = 0; i < 25; i++) { const w = Math.sin(t * (up ? 14 : 4) - i * .4) * i * .09; R(g, INK, tx + s * i, ty - 1 + w, 1, 18); R(g, T[Math.cos(t * (up ? 14 : 4) - i * .4) > .3 ? 2 : 1], tx + s * i, ty + w, 1, 16); }
+          arm(g, judge, sx, sy, hx, hy);
+        }
+        // 終點旗
+        for (const s of [-1, 1]) { const T = TEAM[S.team[s < 0 ? 'A' : 'B']], x = M + s * WIN, y = FEET() - 20; R(g, INK, x - 2, y - 58, 4, 59); R(g, '#e6d3b0', x - 1, y - 57, 2, 57); for (let i = 0; i < 20; i++) { const w = Math.sin(t * 5 - i * .4) * i * .08, h = 15 - i * .7; R(g, T[Math.cos(t * 5 - i * .4) > .3 ? 2 : 1], x + s * (i + 2), y - 56 + w + i * .35, 1, h); } }
+        // 人跟著繩子一起被拉動
+        for (const c of S.api.CROWD) { c.x = c.home + pos; c.sp.el.parentNode.style.left = c.x * S.px + 'px'; }
+        S.shadows(FEET());
+        // 麻繩
+        const a = S.side('A'), b = S.side('B'), x0 = (a.length ? a[a.length - 1].x : M - 90) - 46, x1 = (b.length ? b[b.length - 1].x : M + 90) + 46;
+        for (let x = Math.round(x0); x < x1; x++) { const y = ry + jig * Math.sin((x - x0) / (x1 - x0) * Math.PI) + (x < x0 + 26 ? Math.pow((x0 + 26 - x) / 26, 2) * 20 * hold : x > x1 - 26 ? Math.pow((x - x1 + 26) / 26, 2) * 20 * hold : 0), q = ((x - Math.round(pos)) % 6 + 6) % 6; R(g, '#4a2c16', x, y - 2, 1, 5); R(g, q < 2 ? '#8b6a3a' : q < 4 ? '#e0bd80' : '#c8a165', x, y - 1, 1, 3); }
+        knot.style.left = (M + pos) * S.px + 'px';
+        // 前景：橫著走的螃蟹
+        for (const [i, sp] of [[0, 7], [1, -5]]) { const x = ((t * sp + i * 400) % (W + 60) + W + 60) % (W + 60) - 30, stop = Math.sin(t * .6 + i) > .5; f.drawImage(crab[(t * (stop ? 2 : 9) | 0) % 2], Math.round(x), S.H - 15 + i * 2 - 2); }
+        if (won && won !== true && !ended) { ended = 1; for (const c of S.side(won === 'A' ? 'B' : 'A')) for (let i = 0; i < 14; i++) S.add({x: c.x + rnd(-14, 14), y: FEET(), vx: rnd(-70, 70), vy: rnd(-90, -20), g: 160, life: rnd(.5, .9), c: pick(['#f1cd92', '#e3b577', '#fff0c9']), s: pick([2, 3]), front: 1}); }
+      },
+    };
+  };
+
+  // ================= 聲音模仿大賽：演唱會舞台 =================
+  const voice = S => {
+    const BR = () => S.H - 104, FR = () => S.H - 56;                                    // 後排、前排的腳底
+    const OPEN = 1.7, SHOW = {b3: 1.3, b2: 2.9, roll: 3.6, b1: 6.3, list: 8.2};          // 布幕打開；公布名次的時間表（要跟 voice.py 的 SHOW_SEC 一樣長）
+    const HUE = ['#ff4fa8', '#3fc8ff', '#ffc83d', '#8a6bff', '#4fe08a'];
+    const cast = S.api.CROWD, by = uid => cast.find(c => c.uid === String(uid));
+    let bg, LED, led, open = 0, dim = 0, level = 0, wave = [], solo = null, aud = [], rise = [0, 0, 0], shown = 0, pod = [], cut = {}, fog = [], play = null, hot = 0;
+    const now = () => performance.now();
+    const build = () => {
+      const {W, H} = S, c = mk(W, H), g = c.g, M = Math.round(W / 2), FL = BR() - 14;     // FL：舞台地板的後緣
+      const bot = H - 151, hgt = Math.min(200, bot - 25), w = Math.min(340, W - 290);
+      LED = {x: M - w / 2, y: bot - hgt, w, h: hgt};
+      fill(g, 0, 0, W, FL, (x, y) => ramp(['#0b0718', '#160d2c', '#241545', '#351c5c'], y / FL * .9 - Math.abs(x - M) / W * .35, x, y));
+      // 後面的垂直燈管
+      for (let x = M % 26; x < W; x += 26) if (x < LED.x - 12 || x > LED.x + w + 12) { R(g, '#0b0718', x - 1, 24, 4, FL - 24); for (let y = 26; y < FL; y += 4) R(g, HUE[((x / 26 | 0) + (y >> 5)) % 5], x, y, 2, 3); fill(g, x - 5, 24, 12, FL - 24, (u, v) => dith(u, v) > .5 ? 'rgba(11,7,24,.55)' : null); }
+      // LED 大螢幕的框
+      R(g, INK, LED.x - 8, LED.y - 8, w + 16, hgt + 18); R(g, '#4a4f66', LED.x - 7, LED.y - 7, w + 14, hgt + 14); R(g, '#8a92b0', LED.x - 7, LED.y - 7, w + 14, 1); R(g, '#262a3c', LED.x - 4, LED.y - 4, w + 8, hgt + 8);
+      for (let i = 0; i * 12 < w + 10; i++) for (const y of [LED.y - 6, LED.y + hgt + 4]) R(g, '#171a28', LED.x - 5 + i * 12, y, 3, 2);
+      for (const x of [LED.x + 30, LED.x + w - 36]) R(g, '#262a3c', x, LED.y + hgt + 7, 6, FL - LED.y - hgt);
+      // 兩側吊掛喇叭＋下面的大音箱
+      for (const s of [-1, 1]) {
+        const x = s < 0 ? LED.x - 50 : LED.x + w + 22;
+        R(g, '#2c3044', x + 13, 0, 1, 70); for (let i = 0; i < 6; i++) { const y = 66 + i * 11, o = s * (i * i * .25); R(g, INK, x + o - 1, y - 1, 30, 12); R(g, '#33374d', x + o, y, 28, 10); R(g, '#565c7a', x + o, y, 28, 1); fill(g, Math.round(x + o) + 2, y + 2, 24, 7, (u, v) => (u + v) % 2 ? '#1b1e2e' : '#3d425c'); }
+        const bx = s < 0 ? LED.x - 92 : LED.x + w + 52, byy = FL - 58;
+        R(g, INK, bx - 1, byy - 1, 42, 60); R(g, '#2b2f44', bx, byy, 40, 58); R(g, '#565c7a', bx, byy, 40, 1); R(g, '#474d69', bx, byy, 1, 58);
+        for (const [cy, r] of [[14, 9], [40, 15]]) { oval(g, '#0d0f1a', bx + 20, byy + cy, r + 2, r + 2); ball(g, bx + 20, byy + cy, r, r, ['#14161f', '#262a3a', '#3d425a']); oval(g, '#11131d', bx + 20, byy + cy, r * .42, r * .42); }
+      }
+      // 頂上的燈架
+      for (let x = 0; x < W; x++) { R(g, '#6f7690', x, 2, 1, 2); R(g, '#454b63', x, 14, 1, 2); const k = x % 14; R(g, '#565d78', x, 4 + (k < 7 ? k : 13 - k) * 1.5, 1, 1); }
+      // 地板：亮面，反射 LED 的光；後排站的台階
+      fill(g, 0, FL, W, H - FL, (x, y) => { const d = y - FL, v = .55 - Math.abs(x - M) / W * .7 - d / 190; return d < 1 ? '#8a6bff' : (d - 2) % 17 === 0 && d > 30 ? '#1b1236' : ramp(['#1d143c', '#2c1e58', '#412c7c', '#5f43a6'], v + (((x - M) / (1 + d * .012) + 4000) % 44 < 1 ? -.3 : 0), x, y); });
+      R(g, INK, 40, BR() + 5, W - 80, 13); fill(g, 41, BR() + 5, W - 82, 12, (x, y) => y === BR() + 5 ? '#b79bff' : ramp(['#241848', '#38246e', '#50369a'], .8 - (y - BR() - 5) / 14, x, y));
+      for (let x = 52; x < W - 50; x += 14) R(g, '#ffd86b', x, BR() + 14, 3, 1);
+      // 舞台前緣
+      const ed = H - 34; R(g, INK, 0, ed - 1, W, 36); fill(g, 0, ed, W, 34, (x, y) => y - ed < 2 ? '#d8c8ff' : ramp(['#0d0820', '#1c1238', '#2e1d58'], .9 - (y - ed) / 22, x, y));
+      bg = c;
+      // 觀眾：只看得到後腦勺和螢光棒
+      aud = [];
+      for (let x = -6, i = 0; x < W + 10; x += 15 + hash(i, 2) * 8, i++) aud.push({x, y: H - 3 - hash(i, 3) * 7, r: 9 + hash(i, 4) * 3, ph: hash(i, 5) * 6, hat: Math.floor(hash(i, 6) * 6), stick: hash(i, 7) > .45, c: ['#ff5a66', '#ffd84a', '#4fe08a', '#5aa2ff'][Math.floor(hash(i, 8) * 4)], s: hash(i, 9) > .5 ? 1 : -1});
+      aud.sort((a, b) => a.y - b.y);
+      fog = [...Array(16)].map((_, i) => ({x: hash(i, 21) * W, y: FL + 14 + hash(i, 22) * 70, v: 3 + hash(i, 23) * 7, w: 40 + hash(i, 24) * 60}));
+      // LED 上的網頁內容（輪盤、說明、排行榜）放在同一個位置
+      const st = S.api.el.style; st.setProperty('--lx', LED.x * S.px + 'px'); st.setProperty('--ly', LED.y * S.px + 'px'); st.setProperty('--lw', w * S.px + 'px'); st.setProperty('--lh', hgt * S.px + 'px');
+    };
+    // ---- 站位 ----
+    const rows = (list, x0, x1) => {                                                     // 排成前後兩排，後排站在前排的空隙
+      const n = list.length, nf = Math.ceil(n / 2), step = (x1 - x0) / Math.max(1, nf);
+      list.forEach((c, i) => { const back = i % 2 === 1, k = i >> 1; to(c, x0 + step * (k + (back ? 1 : .5)) - (back && n % 2 === 0 && k === nf - 1 ? step * .5 : 0), back ? BR() : FR(), 1, back ? 2 : 3); });
+    };
+    const to = (c, x, y, z, layer) => { c.tx = x; c.ty = y; c.tz = z; if (c.layer !== layer) { c.layer = layer; c.sp.el.parentNode.style.zIndex = layer; } };
+    const sides = (list, gap) => { const M = S.W / 2, h = Math.ceil(list.length / 2); rows(list.slice(0, h), 50, M - gap); rows(list.slice(h), M + gap, S.W - 50); };
+    const PX = [0, -62, 62], PH = [46, 34, 24];                                          // 頒獎台：第 1、2、3 名的位置和高度
+    const arrange = () => {
+      const m = S.st, ph = m ? m.phase : 'ready', M = S.W / 2;
+      solo = ph === 'record' ? by(m.questioner) : null;
+      if (solo) { to(solo, M, FR() + 2, 1.45, 4); sides(cast.filter(c => c !== solo), 92); }
+      else if (ph === 'reveal' && m.ranking && m.ranking.length) {
+        pod = m.ranking.slice(0, 3).map(r => by(r.uid)).filter(Boolean);
+        sides(cast.filter(c => !pod.includes(c)), 118);
+        pod.forEach((c, i) => { if (shown >= 3 - i) to(c, M + PX[i], FR() + 4 - PH[i], i ? 1.05 : 1.15, 4); else to(c, M + PX[i] * 1.1, FR() + 4, 1, 3); });
+      } else rows(cast, 48, S.W - 48);
+    };
+    const sing = c => c.singing && S.t < c.singing;
+    const tag = (c, html) => { const n = c.sp.el.parentNode.querySelector('.crowd-name'); if (c.tag !== html) { c.tag = html; n.innerHTML = html; } };
+    const esc = s => String(s).replace(/[&<>"]/g, q => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[q]));
+    const label = c => { c.name = c.name || c.sp.el.parentNode.querySelector('.crowd-name').textContent; return esc(c.name); };
+    return {
+      build, both: true,
+      size: () => Math.min(1.3, Math.max(1, S.H / 265)),
+      dom(box) { led = document.createElement('div'); led.className = 'scn-led'; box.appendChild(led); setTimeout(() => box.classList.add('opened'), OPEN * 620); },
+      place() { arrange(); for (const c of cast) if (c.ty === undefined || c.x === 0 || !c.feet) { c.x = c.tx; c.feet = c.ty; c.z = c.tz; } },
+      state(m, prev) {
+        S.api.el.dataset.phase = m.phase;
+        if (!prev || prev.phase !== m.phase || prev.questioner !== m.questioner) {
+          if (m.phase !== 'reveal') shown = 0;
+          level = 0; wave = []; for (const c of cast) { c.singing = 0; c.lv = 0; }
+          arrange();
+          if (m.phase === 'record' && prev) { S.sound('whoosh'); S.sound('cheer'); }
+        }
+        const rank = m.phase === 'reveal' ? m.ranking || [] : [];
+        for (const c of cast) {
+          const ok = m.phase === 'imitate' && (m.imitated || []).includes(+c.uid), r = rank.find(q => String(q.uid) === c.uid);
+          if (ok && !c.ok && prev) for (let i = 0; i < 14; i++) S.add({x: c.x + rnd(-10, 10), y: c.feet - rnd(10, 50), vx: rnd(-30, 30), vy: rnd(-60, -10), g: 50, life: rnd(.5, 1), c: pick(['#7dff9a', '#fff3b8']), star: 1, front: 1});
+          c.ok = ok; c.rank = r;
+          if (m.phase !== 'reveal') tag(c, ok ? `${label(c)} <i>✓</i>` : label(c));
+        }
+      },
+      act(c) { const m = S.st; c.singing = S.t + ((m.phase === 'imitate' ? m.imit_sec : m.clip_sec) || 5); },
+      // 手機錄音時傳來的真實音量（0～100；-1 = 錄完了）
+      level(uid, v) {
+        const c = by(uid); if (!c) return;
+        if (v < 0) { c.singing = 0; c.lv = 0; c.sp.loop(6); return; }
+        c.lv = v / 100; c.singing = Math.max(c.singing || 0, S.t + .6);
+      },
+      // 大螢幕按 ▶ 重播：那個人在台上對嘴
+      playing(uid, env, sec) { const c = by(uid); play = {c, env, t0: S.t, sec}; if (c) { c.singing = S.t + sec; c.sp.loop(11); } },
+      back(g, t, dt) {
+        const {W, H, st, f} = S, M = W / 2, ph = st ? st.phase : 'ready', FL = BR() - 14;
+        // ---- 公布名次的進度 ----
+        if (ph === 'reveal') {
+          const n = pod.length, el = n ? SHOW.list - S.left('reveal_in') / 1000 : 99;
+          const want = el >= SHOW.b1 ? 3 : el >= SHOW.b2 ? 2 : el >= SHOW.b3 ? 1 : 0;
+          if (want !== shown) {
+            const late = el > SHOW.list + .5; shown = want; arrange();
+            if (!late && pod[3 - want]) { S.sound(want === 3 ? 'fanfare' : 'pop'); if (want === 3) { S.sound('cheer'); if (window.fx) fx.celebrate('big'); hot = 6; } pod[3 - want].sp.once(7, 1400); }
+          }
+          if (!cut.roll && el > SHOW.roll && el < SHOW.b1) { cut.roll = 1; if (n) S.sound('drumroll'); }
+          const p = i => pod[i] ? `${label(pod[i])}<small>${(+pod[i].rank.score).toFixed(1)}%</small>` : '';
+          const msg = !n || el >= SHOW.list ? '' : el >= SHOW.b1 ? `<em>🥇 冠軍</em>${p(0)}` : el >= SHOW.roll ? '<em>🥁</em>冠軍是…' : el >= SHOW.b2 && n > 1 ? `<em>🥈 第 2 名</em>${p(1)}` : el >= SHOW.b3 && n > 2 ? `<em>🥉 第 3 名</em>${p(2)}` : '<em>🎤</em>誰最像？';
+          if (led.innerHTML !== msg && cut.msg !== msg) { cut.msg = msg; led.innerHTML = msg; led.classList.remove('pop'); void led.offsetWidth; led.classList.add('pop'); }
+          if (el >= SHOW.list) for (const c of cast) tag(c, c.rank ? `<i>${['🥇', '🥈', '🥉'][c.rank.rank - 1] || c.rank.rank}</i> ${label(c)}` : label(c));
+        } else if (cut.msg) { cut = {}; led.innerHTML = ''; }
+        // ---- 背景、LED ----
+        g.drawImage(bg, 0, 0);
+        hot = Math.max(0, hot - dt);
+        const singers = cast.filter(sing), live = singers.length ? Math.max(...singers.map(c => c.lv || (play && play.c === c ? 0 : .28 + .16 * Math.sin(t * 9 + c.x)))) : 0;
+        let lv = live;
+        if (play) { const p = (t - play.t0) / play.sec; if (p >= 1) { if (play.c) play.c.sp.loop(6); play = null; } else lv = Math.max(lv, play.env[Math.min(play.env.length - 1, Math.floor(p * play.env.length))]); }
+        level += (lv - level) * Math.min(1, dt * 16);
+        if (!cut.w || t - cut.w > .035) { cut.w = t; wave.unshift(level * (.75 + Math.random() * .5)); if (wave.length > 48) wave.pop(); }
+        const L = LED, big = ph === 'record' || ph === 'imitate' || play, base = L.y + L.h * (big && ph !== 'reveal' ? .63 : .97);
+        fill2(g, L, t, ph);
+        g.save(); g.beginPath(); g.rect(L.x, L.y, L.w, L.h); g.clip();
+        const n = Math.floor(L.w / 7);
+        for (let i = 0; i < n; i++) {
+          const d = Math.abs(i - (n - 1) / 2), v = big || level > .02 ? (wave[Math.floor(d * 1.4)] || 0) * (1 - d / n * .9) : 0, idle = .035 + .03 * Math.sin(t * 2.2 + i * .5), h = Math.max(1, Math.round((Math.min(1, Math.max(v, idle)) * L.h * .35) / 3)), x = L.x + (L.w - n * 7) / 2 + i * 7 + 1;
+          const a = ph === 'reveal' || ph === 'roulette' ? .4 : 1; g.globalAlpha = a;
+          for (let k = 0; k < h; k++) { const cc = k > h * .8 ? '#ffffff' : HUE[Math.floor(i / n * 5 + t * .4) % 5]; R(g, cc, x, base - k * 3 - 2, 5, 2); if (big && ph !== 'reveal') R(g, cc, x, base + k * 3 + 1, 5, 2); }
+          g.globalAlpha = 1;
+        }
+        g.restore();
+        // ---- 頒獎台 ----
+        if (ph === 'reveal') pod.forEach((c, i) => {
+          rise[i] += ((shown >= 3 - i ? 1 : 0) - rise[i]) * Math.min(1, dt * 7);
+          const h = Math.round(PH[i] * rise[i]), x = Math.round(M + PX[i]), y = FR() + 6, col = [['#a8650f', '#e0a226', '#ffd45a', '#fff3b8'], ['#5d6680', '#98a3bd', '#c8d2e6', '#ffffff'], ['#6b3516', '#a8602c', '#d18a4c', '#f4c08a']][i];
+          if (h > 1) { oval(g, 'rgba(5,2,14,.5)', x, y + 2, 34, 4); R(g, INK, x - 30, y - h - 1, 60, h + 3); fill(g, x - 29, y - h, 58, h + 1, (u, v) => v - y + h < 3 ? col[3] : ramp(col.slice(0, 3), .85 - (u - x + 29) / 80, u, v)); if (h > 22) { const nn = ART.n[i]; g.drawImage(nn, x - (nn.width >> 1), y - h + 10); } }
+        }); else rise = [0, 0, 0];
+        // ---- 走位、影子 ----
+        const dark = solo || (ph === 'reveal' && shown < 3 && pod.length) ? 1 : 0; dim += (dark - dim) * Math.min(1, dt * 4);
+        for (const c of cast) {
+          const dx = c.tx - c.x, dy = c.ty - c.feet, mv = Math.hypot(dx, dy), k = Math.min(1, dt * 5);
+          c.x += dx * k; c.feet += dy * k; c.z += (c.tz - c.z) * k;
+          const o = c.sp.el.parentNode, hop = mv > 3 ? Math.abs(Math.sin(t * 13 + c.x * .05)) * 3 : 0, on = sing(c) || c === solo || (ph === 'reveal' && (shown >= 3 || pod.slice(3 - shown).includes(c)));
+          o.style.left = c.x * S.px + 'px'; o.style.bottom = (H - c.feet + hop) * S.px + 'px';
+          if (Math.abs((c.zz || 0) - c.z) > .004) { c.zz = c.z; c.sp.el.style.setProperty('--s', (S.k * S.px * c.z).toFixed(3)); }
+          const br = on ? 1 : +(1 - dim * .5).toFixed(2); if (c.br !== br) { c.br = br; c.sp.el.style.filter = br < 1 ? `brightness(${br})` : ''; }
+          oval(g, 'rgba(5,2,14,.5)', c.x, c.feet, 11 * S.k * c.z, 2.6 * S.k * c.z);
+          if (sing(c)) {                                                                 // 唱歌的人：聚光燈＋音符
+            const r = 17 * S.k * c.z; oval(g, 'rgba(255,240,190,.35)', c.x, c.feet, r, r * .22); beam(g, c.x, c.feet, r, '#fff0c0', .2);
+            if (Math.random() < dt * (2 + (c.lv || .3) * 9)) S.add({x: c.x + rnd(-8, 8), y: c.feet - 48 * S.k * c.z, vx: rnd(-14, 14), vy: rnd(-34, -20), life: 1.5, c: pick(HUE), note: 1, front: 1});
+          }
+        }
+        if (solo && !sing(solo)) { const r = 24 * S.k; oval(g, 'rgba(255,240,190,.3)', solo.x, solo.feet, r, r * .2); beam(g, solo.x, solo.feet, r, '#fff0c0', .17); }
+        // ---- 出題者的麥克風架 ----
+        if (solo) { const x = M + 19 * S.k, y = FR() + 5, top = y - 50 * S.k; R(g, '#0d0820', x - 8, y, 17, 2); R(g, '#b8c0d8', x, top, 2, y - top); R(g, '#6f7690', x + 1, top, 1, y - top); line(g, '#b8c0d8', x, top + 2, x - 7, top - 4, 2); ball(g, x - 9, top - 6, 4, 4, ['#3d425a', '#7d86a6', '#d8def0']); }
+        // ---- 地板的霧、掃射的燈 ----
+        g.save(); for (const p of fog) { p.x += p.v * dt; if (p.x > W + 60) p.x = -60; g.globalAlpha = .07; oval(g, '#c8b8ff', p.x, p.y, p.w * .5, 5); oval(g, '#c8b8ff', p.x + 9, p.y - 3, p.w * .3, 4); } g.restore();
+        const speed = ph === 'roulette' || hot ? 2.6 : ph === 'imitate' ? 1.1 : .5, str = (.085 + level * .12 + (hot ? .08 : 0)) * (1 - dim * .55); cut.a = (cut.a || 0) + dt * speed;
+        f.save(); f.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 8; i++) {
+          const x = W * (.06 + i / 7 * .88), a = Math.sin(cut.a + i * 1.7) * .42 + (M - x) / W * .5, col = HUE[(i + (hot || ph === 'roulette' ? Math.floor(t * 4) : 0)) % 5], len = H - 50;
+          f.globalAlpha = str; f.fillStyle = col; f.beginPath(); f.moveTo(x - 3, 22); f.lineTo(x + 3, 22); f.lineTo(x + Math.sin(a) * len + 26, len); f.lineTo(x + Math.sin(a) * len - 26, len); f.fill();
+        }
+        f.restore();
+        for (let i = 0; i < 8; i++) { const x = W * (.06 + i / 7 * .88), col = HUE[(i + (hot || ph === 'roulette' ? Math.floor(t * 4) : 0)) % 5]; R(f, INK, x - 6, 13, 12, 10); R(f, '#3d425a', x - 5, 14, 10, 7); R(f, col, x - 4, 20, 8, 3); R(f, '#fff', x - 2, 21, 4, 1); }
+        // 舞台前緣的跑馬燈
+        for (let x = 6, i = 0; x < W; x += 12, i++) { const on = (i + Math.floor(t * (3 + speed * 2))) % 4 === 0; R(f, on ? '#fff3b8' : '#5a3f8f', x, H - 29, 4, 3); if (on) R(f, 'rgba(255,220,120,.35)', x - 2, H - 31, 8, 7); }
+        // ---- 觀眾 ----
+        const wild = hot ? 1 : ph === 'roulette' ? .6 : level * 1.2 + .15;
+        for (const a of aud) {
+          const b = Math.max(0, Math.sin(t * (3 + wild * 5) + a.ph)) * (1 + wild * 5), y = a.y - b;
+          if (a.stick) { const w = Math.sin(t * (2.2 + wild * 3) + a.ph * .3) * .5, hx = a.x + a.s * 9, hy = y - 9, ex = hx + Math.sin(w) * 13, ey = hy - Math.cos(w) * 13; line(f, '#0a0616', a.x + a.s * 7, y - 2, hx, hy, 3); f.globalAlpha = .28; line(f, a.c, hx, hy - 2, ex, ey, 6); f.globalAlpha = 1; line(f, a.c, hx, hy - 2, ex, ey, 3); line(f, '#fff', hx, hy - 3, ex, ey, 1); }
+          oval(f, '#7a5fd0', a.x, y - 1, a.r, a.r); oval(f, '#1a1038', a.x, y, a.r, a.r); R(f, '#1a1038', a.x - a.r - 3, y + a.r - 2, a.r * 2 + 6, 12);
+          if (a.hat === 1) for (const s of [-1, 1]) oval(f, '#1a1038', a.x + s * a.r * .7, y - a.r * .8, 3.5, 3.5);                        // 熊也來看
+          if (a.hat === 2) { R(f, '#1a1038', a.x - 2, y - a.r - 4, 4, 5); oval(f, '#1a1038', a.x, y - a.r - 4, 3, 3); }
+        }
+        // ---- 布幕：一開始是關著的，往兩邊拉開 ----
+        open = Math.min(1, t / OPEN); const q = open < .12 ? 0 : 1 - Math.pow(1 - (open - .12) / .88, 3), cw = lerp(M + 2, 40, q);
+        for (const s of [-1, 1]) for (let i = 0; i < cw; i += 1) { const fold = Math.sin(i / cw * (6 + cw * .05) * 2.2 + (s > 0 ? 1 : 0) + Math.sin(t * .8) * .15), x = s < 0 ? i : W - 1 - i, col = i > cw - 3 ? '#ffd45a' : i > cw - 5 ? '#a8650f' : fold > .55 ? '#e8414f' : fold > 0 ? '#bb2233' : fold > -.6 ? '#8a1426' : '#560a18'; R(f, col, x, 0, 1, H - 32 + Math.sin(i * .35) * 1.5); }
+        for (let x = 0; x < W; x++) { const k = (x + 32) % 64, h = 7 + Math.sin(k / 64 * Math.PI) * 9; R(f, k < 2 ? '#560a18' : Math.sin(k * .55) > .3 ? '#d8303f' : Math.sin(k * .55) > -.5 ? '#a81c2d' : '#76101f', x, 0, 1, h); R(f, '#a8650f', x, h, 1, 1); R(f, '#ffd45a', x, h - 2, 1, 2); if (x % 3 === 0) R(f, '#ffd45a', x, h, 1, 3); }
+      },
+    };
+    // LED 的底色：深藍格點，顏色隨階段變
+    function fill2(g, L, t, ph) {
+      if (!ART.led || ART.led.key !== ph + L.w + L.h) {
+        const c = mk(L.w, L.h), P = {roulette: ['#1a0b38', '#3a1668', '#6b2a9a'], record: ['#0a1238', '#14286b', '#2450a8'], imitate: ['#06223a', '#0d4468', '#1c7a9a'], reveal: ['#2a0d20', '#5a1a38', '#8f3040']}[ph] || ['#100a30', '#221558', '#3f2a8f'];
+        fill(c.g, 0, 0, c.width, c.height, (x, y) => x % 3 === 2 || y % 3 === 2 ? P[0] : ramp(P, 1 - Math.hypot((x - c.width / 2) / c.width, (y - c.height * .45) / c.height) * 1.5, x, y));
+        c.key = ph + L.w + L.h; ART.led = c;
+      }
+      g.drawImage(ART.led, Math.round(L.x), Math.round(L.y));
+    }
+    function beam(g, x, y, r, col, a) { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; g.fillStyle = col; g.beginPath(); const sx = lerp(x, S.W / 2, .25); g.moveTo(sx - 4, 18); g.lineTo(sx + 4, 18); g.lineTo(x + r, y); g.lineTo(x - r, y); g.fill(); g.restore(); }
+  };
+  const ART = {n: ['1', '2', '3'].map((n, i) => word(n, 15, ['#6b3a0c', '#343c54', '#4a220c'][i]))};
+
+  const SCENES = {jump, shake, tug, voice};
+
+  // ---------- 引擎 ----------
+  window.bigScene = (game, api) => {
+    const box = document.getElementById('scr-scene'), el = api.el;
+    if (!SCENES[game] || !box) return null;
+    const back = document.createElement('canvas'), front = document.createElement('canvas');
+    back.id = 'scn-back'; front.id = 'scn-front';
+    el.prepend(back); el.appendChild(front);
+    el.classList.add('scene');
+    const g = back.getContext('2d'), f = front.getContext('2d');
+    const teamOf = k => (document.getElementById('panel-' + k).className.match(/team-(\w+)/) || [])[1] || '';
+    let parts = [], last = 0;
+    const S = {
+      api, f, t: 0, st: null, winner: undefined, team: {A: teamOf('A'), B: teamOf('B')},
+      side: k => api.CROWD.filter(c => c.side === k),
+      mid: k => { const s = S.side(k); return s.length ? s.reduce((a, c) => a + c.x, 0) / s.length : S.W * (k === 'A' ? .3 : .7); },
+      left: key => api.at(S.st[key]) - performance.now(),
+      add: p => { if (parts.length < 1400) parts.push({age: 0, ...p}); },
+      sound: n => { if (window.sfx) window.sfx.play(n); },
+      star(q, x, y, c) { R(q, c, x - 2, y, 5, 1); R(q, c, x, y - 2, 1, 5); R(q, '#fff', x, y); },
+      note(q, x, y, c) { for (const [k, d] of [[INK, 1], [c, 0]]) { R(q, k, x - d, y - d, 4 + d * 2, 3 + d * 2); R(q, k, x + 3 - d, y - 8 - d, 1 + d * 2, 9 + d); R(q, k, x + 3 - d, y - 8 - d, 4 + d * 2, 2 + d * 2); } },
+      // 一邊有 room 格寬：人少就大、人多就小（人太多時前後排兩列）
+      fit(room, max, need = 27) { const n = Math.max(1, ...['A', 'B'].map(k => S.side(k).length)); return clamp(room / (n * need), n > 5 ? 1.12 : 1, Math.min(max, S.H / 172)); },
+      row(team, x0, x1, feet) {
+        const step = Math.min(34 * S.k, (x1 - x0) / team.length), two = step < 24 * S.k;
+        team.forEach((c, i) => { const o = c.sp.el.parentNode, far = two && i % 2; c.x = (x0 + x1) / 2 + (i - (team.length - 1) / 2) * step; c.feet = feet - (far ? 11 : 0); o.style.left = c.x * S.px + 'px'; o.style.bottom = (S.H - c.feet) * S.px + 'px'; o.style.zIndex = far ? 2 : 3; o.classList.toggle('far', !!far); });
+      },
+      shadows() { for (const c of api.CROWD) oval(g, 'rgba(12,8,20,.36)', c.x, c.feet, 11 * S.k * (c.hop && S.t - c.hop < .5 ? .75 : 1), 2.4 * S.k); },
+      kick(c, cls) { const o = c.sp.el.parentNode; o.classList.remove(cls); void o.offsetWidth; o.classList.add(cls); },
+      shout(txt, k, x, y) { const d = document.createElement('div'); d.className = `scn-shout team-${S.team[k]}`; d.textContent = txt; d.style.left = x * S.px + 'px'; d.style.top = y * S.px + 'px'; el.appendChild(d); setTimeout(() => d.remove(), 1200); },
+    };
+    const sc = SCENES[game](S);
+    for (const c of api.CROWD) { const o = c.sp.el.parentNode, n = o.querySelector('.crowd-name'); c.x = 0; el.appendChild(o); const tm = S.team[c.side] || o.dataset.team; if (tm) n.classList.add('team-' + tm); }
+    const crowd = document.getElementById('crowd'); if (crowd) crowd.hidden = true;
+    if (sc.dom) sc.dom(el);
+    const resize = () => {
+      const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
+      S.px = Math.max(1, w / 640, h / 420); S.W = Math.ceil(w / S.px); S.H = Math.ceil(h / S.px);
+      for (const c of [back, front]) { c.width = S.W; c.height = S.H; c.style.width = S.W * S.px + 'px'; c.style.height = S.H * S.px + 'px'; }
+      S.k = sc.size(); el.style.setProperty('--cs', (S.k * S.px).toFixed(3)); el.style.setProperty('--px', S.px + 'px');
+      sc.build(); sc.place();
+    };
+    const frame = now => {
+      const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; S.t += dt;
+      f.clearRect(0, 0, S.W, S.H);
+      sc.back(g, S.t, dt);
+      parts = parts.filter(p => (p.age += dt) < p.life);
+      for (const p of parts) {
+        p.vy += (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.floor && p.y > p.floor) { p.y = p.floor; p.vx = p.vy = 0; p.g = 0; }
+        const q = p.front ? f : g; p.star ? S.star(q, p.x, p.y, p.c) : p.note ? S.note(q, p.x + Math.sin(p.age * 5) * 4, p.y, p.c) : R(q, p.c, p.x, p.y, p.s, p.s);
+      }
+      requestAnimationFrame(frame);
+    };
+    resize();
+    new ResizeObserver(resize).observe(box);
+    requestAnimationFrame(frame);
+    return {
+      state(m, prev) { S.st = m; if (sc.state) sc.state(m, prev); },
+      panels: (p, s) => sc.panels ? sc.panels(p, s) : p,
+      act(c) { c.hop = S.t; if (sc.act) sc.act(c); },
+      end(result) { S.winner = result || null; },
+      both: !!sc.both,                                 // 遊戲自己的內容也要畫（聲音模仿的輪盤、排行榜放在 LED 裡）
+      level(uid, v) { if (sc.level) sc.level(uid, v); },
+      playing(uid, env, sec) { if (sc.playing) sc.playing(uid, env, sec); },
+    };
+  };
+})();
+</script>

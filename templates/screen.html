@@ -26,8 +26,10 @@
 </header>
 
 {% if arena %}
-  <section class="scr-stage" id="scr-stage">
-    <div class="scr-fit{{ ' wide' if round.team_a else ' solo' if round.game in SOLO_GAMES }}" id="scr-fit">
+  {% set scene = round.game in ('jump', 'shake', 'tug', 'voice') %}{# 團體賽、聲音模仿：場景佔滿整個螢幕 #}
+  {% if scene %}{% include "_scenes.html" %}{% endif %}
+  <section class="scr-stage{{ ' has-scene' if scene }}" id="{{ 'scr-scene' if scene else 'scr-stage' }}">
+    <div class="scr-fit{{ ' wide' if round.team_a else ' solo' if round.game in SOLO_GAMES }}" id="{{ 'scr-scene-in' if scene else 'scr-fit' }}">
       {% set ws_query = '' %}{% set my_side = None %}
       {% include "_pk_arena.html" %}
     </div>
@@ -62,12 +64,24 @@
   const now = {round: {{ (round.id if round else None)|tojson }}, status: {{ (round.status if round else None)|tojson }}, epoch: {{ epoch|tojson }},
                ceremony: {{ in_ceremony|tojson }}, shop_open: {{ shop_open|tojson }}};
   // 輪次或狀態變了就整頁重畫（比賽進行中不要，比賽結束時擂台自己會重新整理）
+  // 比賽結束後停在獲勝畫面，直到開了下一場（或開始交換禮物、重新開始）
+  let held = false;
+  window.holdResult = () => {
+    held = true; window.pkLive = false;
+    document.querySelectorAll('.scr-top .badge').forEach(b => { b.className = 'badge'; b.textContent = '🏆 比賽結束'; });
+    let n = 0;
+    const again = setInterval(() => { if (++n > 6) clearInterval(again); else if (window.fx && document.querySelector('.pk-result[class*=team-]')) fx.celebrate('small'); }, 5000);
+  };
   setInterval(async () => {
     if (window.pkLive) return;
     try {
       const r = await fetch('/admin/screen/state', H);
       if (!r.ok || r.redirected) return;
       const s = await r.json();
+      if (held) {
+        if ((s.round && s.round !== now.round) || s.ceremony !== now.ceremony || s.epoch !== now.epoch) location.reload();
+        return;
+      }
       // 儀式中商場開關只影響手機，不用重畫
       if (['round', 'status', 'epoch', 'ceremony', ...(now.ceremony ? [] : ['shop_open'])].some(k => s[k] !== now[k])) location.reload();
     } catch (e) {}

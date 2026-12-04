@@ -29,6 +29,12 @@ class Hub:
             except Exception:
                 self.clients.pop(ws, None)
 
+    async def to_screen(self, msg: dict) -> None:
+        """只傳給大螢幕（管理員的連線），不佔玩家手機的流量。"""
+        for ws, uid in list(self.clients.items()):
+            if uid is None:
+                await self.send(ws, msg)
+
     def handle(self, user_id: int | None, raw: str) -> None:
         g = self.game
         if g is None or user_id not in g.sides:

@@ -38,7 +38,7 @@
       {% for k in (('S',) if round.game in SOLO_GAMES else ('A', 'B')) %}
         <div class="crowd-side crowd-{{ k|lower }}">
           {% for c in crowd if c.side == k %}
-            <div class="crowd-one" data-side="{{ k }}">
+            <div class="crowd-one" data-side="{{ k }}" data-team="{{ c.team or '' }}">
               <div class="sprite crowd-sprite{{ ' noface' if not c.vars }}" data-uid="{{ c.uid }}" data-side="{{ k }}" style="{{ c.vars }}; --row: {{ 0 if round.team_a else 6 }}"></div>
               <span class="crowd-score" hidden></span>
               <span class="crowd-name">{{ c.name }}</span>
@@ -163,7 +163,7 @@
     const acts = m.acts || {};
     for (const c of CROWD) {
       const n = acts[c.uid] || 0;
-      if (!first && n > c.seen && inGame(m.phase)) c.sp.act();
+      if (!first && n > c.seen && inGame(m.phase)) { c.sp.act(); if (BIG) BIG.act(c); }
       c.seen = n;
     }
   };
@@ -172,7 +172,8 @@
     if (!IS_SOLO || m.phase !== 'reveal' || !m.ranking) return;
     const rankOf = uid => m.ranking.find(r => String(r.uid) === String(uid));
     const me = rankOf(el.dataset.uid);
-    if (ME.on && me && me.rank <= 3) ME.once(7, 1400);
+    if (ME.on && me && me.rank <= 3) setTimeout(() => ME.once(7, 1400), m.reveal_in || 0);       // 跟大螢幕同時公布
+    if (BIG) return;                                 // 大螢幕由舞台一名一名公布
     for (const c of CROWD) {
       const r = rankOf(c.uid), tag = c.sp.el.parentNode.querySelector('.crowd-score');
       if (r && r.rank <= 3) c.sp.once(7, 1400);
@@ -184,7 +185,12 @@
     const fin = (sp, k) => result ? sp.once(result === k ? 7 : 5, 1400) : sp.loop(0);   // 贏：正面歡呼；輸：側面跪地
     if (ME.on) fin(ME, side);
     CROWD.forEach(c => fin(c.sp, c.side));
+    // 大螢幕會停在這個畫面，贏的人隔一下就再歡呼一次
+    if (result && CROWD.length) setInterval(() => crowdSide(result).forEach((c, i) => setTimeout(() => c.sp.once(7, 1400), i * 120)), 3200);
   };
+
+  // 大螢幕的團體賽：舞台換成整個螢幕的像素場景（_scenes.html）；其他頁面沒有載入，BIG 就是 null
+  const BIG = window.bigScene ? window.bigScene(GAME, {el, CROWD, NAMES, at}) : null;
 
   // 各遊戲的 G.<key> 由 pk/games/*.py 的 CLIENT_JS 注入
   const G = {};
@@ -195,10 +201,13 @@
   const setPanels = () => {
     if (!st) return;
     if (!G[GAME]) return;
-    const p = G[GAME].panels(st);
+    const p = BIG ? BIG.panels(G[GAME].panels(st), st) : G[GAME].panels(st);
     for (const k of ['A', 'B']) {
       $('big-' + k).textContent = p[k].big;
-      $('sub-' + k).textContent = p[k].sub || '';
+      const sub = $('sub-' + k), txt = p[k].sub || '';
+      if (sub.textContent !== txt) sub.textContent = txt;
+      sub.classList.toggle('ok', txt.includes('✓'));       // 答對綠色、答錯紅色
+      sub.classList.toggle('no', txt.includes('✗'));
       const has = p[k].bar !== undefined;
       $('track-' + k).hidden = !has;
       if (has) $('bar-' + k).style.width = Math.min(100, p[k].bar * 100) + '%';
@@ -216,7 +225,7 @@
     } else count.hidden = true;
     timer.textContent = st.ends_in !== null && st.phase !== 'countdown'
       ? Math.max(0, (at(st.ends_in) - now) / 1000).toFixed(1) : '';
-    if (G[GAME] && G[GAME].tick) G[GAME].tick(now);
+    if (!BIG && G[GAME] && G[GAME].tick) G[GAME].tick(now);
     requestAnimationFrame(tick);
   };
 
@@ -236,7 +245,8 @@
     crowdActs(m, !prev);
     if (!G[GAME]) return;
     label.textContent = G[GAME].label(m);
-    G[GAME].render(m);
+    if (!BIG || BIG.both) G[GAME].render(m);
+    if (BIG) BIG.state(m, prev);
     setPanels();
     if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   };
@@ -245,6 +255,7 @@
     ended = true;
     count.hidden = true;
     timer.textContent = '';
+    label.textContent = '比賽結束';
     stage.querySelectorAll('button').forEach(b => b.disabled = true);
     const r = $('pk-result');
     r.hidden = false;
@@ -255,9 +266,11 @@
       : (m.summary === '本輪已作廢' ? '本輪已作廢' : `🤝 平手！本輪作廢退還<small>${esc(m.summary)}</small>`);
     if (m.result) buzz([80, 40, 80], side && m.result !== side ? 'lose' : 'win');
     endSprites(m.result);
+    if (BIG) BIG.end(m.result);
     // 自己（或自己的隊）贏了：大慶祝；觀眾：小慶祝
     if (m.result && window.fx && !(side && m.result !== side)) window.fx.celebrate(side ? 'big' : 'small');
-    setTimeout(() => location.replace(location.pathname), 4500);
+    if (window.holdResult && m.summary !== '本輪已作廢') window.holdResult();      // 大螢幕：停在結果，等主持人開下一場
+    else setTimeout(() => location.replace(location.pathname), 4500);
   };
 
   const connect = () => {
@@ -266,7 +279,8 @@
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.round !== ROUND || ended) return;
-      if (m.type === 'state') onState(m);
+      if (m.type === 'lv') { if (BIG) BIG.level(m.uid, m.v); }     // 錄音中的音量（只傳給大螢幕）
+      else if (m.type === 'state') onState(m);
       else if (m.type === 'end') finish(m);
     };
     ws.onclose = () => { if (!ended) setTimeout(connect, 1000); };

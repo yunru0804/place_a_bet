@@ -73,8 +73,8 @@
 
     <p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>
     {% if round.game != 'live' and round.status in ('locked', 'playing') %}
-      {% set ws_query = '' %}{% set my_side = None %}{% set desc_shown = True %}
-      {% include "_pk_arena.html" %}
+      {# 比賽畫面在大螢幕，後台只顯示進度 #}
+      <p class="host-status {{ round.status }}"><b id="host-progress">{{ '等你按「開始」' if round.status == 'locked' else '比賽進行中' }}</b><a href="/admin/screen" target="_blank">📺 開大螢幕</a></p>
       {% if round.status == 'playing' and not game_alive %}
         <p class="flash-inline">⚠️ 比賽連線已中斷（可能是伺服器重啟），請按「作廢」{{ '後重新開一場' if round.game in NOBET_GAMES else '退還下注' }}。</p>
       {% endif %}
@@ -375,7 +375,20 @@
   {% if draw and not draw.done %}
   setTimeout(() => location.replace('/admin'), {{ (draw.left * 1000)|int + 300 }});     // 輪盤轉完：顯示抽到誰
   {% endif %}
-  {% if round and round.status != 'voting' %}
+  {% if round and round.game != 'live' and round.status in ('locked', 'playing') %}
+  // 比賽開始、結束時自動換成下一步的按鈕（正在填表單就先不要動）
+  setInterval(async () => {
+    try {
+      const r = await fetch('/admin/screen/state', {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+      if (!r.ok || r.redirected) return;
+      const s = await r.json();
+      if (s.round !== {{ round.id }} || s.status !== {{ round.status|tojson }}) {
+        if (!document.activeElement?.matches('input:not([type=radio]), select, textarea')) location.replace('/admin');
+      } else if (s.progress) document.getElementById('host-progress').textContent = s.progress;
+    } catch (e) {}
+  }, 1500);
+  {% endif %}
+  {% if round and round.status != 'voting' and round.game not in NOBET_GAMES %}
   setInterval(async () => {
     try {
       const r = await fetch('/admin/live', {cache: 'no-store'});

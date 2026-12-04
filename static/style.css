@@ -1227,6 +1227,87 @@ body.splash-open { overflow: hidden; }
 body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-height: 152px; }   /* 要贏過比賽中的 body.pk-on .lane */
 .lane .crowd-one.in-lane { --cs: 2.3; position: absolute; right: 14px; bottom: 4px; }
 .lane .crowd-one.in-lane .sprite { transform: none; }            /* 正面動作不用翻 */
+
+/* ---------- 大螢幕團體賽：整個螢幕就是場景（templates/_scenes.html） ----------
+   --px：場景一格是幾 px；--cs：小人的大小（都由程式依螢幕和人數算好） */
+.scr-stage.has-scene { position: relative; display: block; margin: -14px -32px -20px; }
+.screen .has-scene .scr-fit { position: absolute; inset: 0; width: auto; }
+.screen .arena.scene { position: absolute; inset: 0; display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: #1a1423; overflow: hidden; }
+#scn-back, #scn-front { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
+#scn-front { z-index: 5; }
+/* 計分板 */
+.screen .arena.scene > .lane { position: absolute; top: calc(var(--px) * 7); z-index: 6; width: 33%; box-sizing: border-box; margin: 0; padding: .9vw 1.2vw; border-radius: 0;
+  border: 0; background: rgba(20, 14, 30, .86); box-shadow: 0 calc(var(--px) * -1) 0 var(--team, var(--gold)), 0 var(--px) 0 var(--team, var(--gold)), calc(var(--px) * -1) 0 0 var(--team, var(--gold)), var(--px) 0 0 var(--team, var(--gold)), 0 calc(var(--px) * 3) 0 rgba(0, 0, 0, .35); }
+.arena.scene > #panel-A { left: calc(var(--px) * 9); } .arena.scene > #panel-B { right: calc(var(--px) * 9); }
+.screen .arena.scene .lane[class] .lane-name { font-size: 2.2vw; line-height: 1.1; } .screen .arena.scene .lane-score { font-size: 2.9vw; line-height: 1; }
+.screen .arena.scene .lane-sub { font-size: 1.15vw; margin: .2vw 0 .5vw; color: #fff; opacity: .85; }
+.screen .arena.scene .track { height: calc(var(--px) * 4); border-radius: 0; } .screen .arena.scene .track i { border-radius: 0; }
+.screen .arena.scene .team-dot { width: 1.3vw; height: 1.3vw; }
+.arena.scene > .vs { display: none; }
+.screen .arena.scene .arena-head { position: absolute; z-index: 6; top: calc(var(--px) * 5); left: 50%; width: 29%; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; margin: 0; }
+.arena.scene .arena-label { font-size: 1.7vw; text-shadow: 0 2px 0 #000, 0 0 8px #000; white-space: nowrap; }
+.arena.scene .arena-timer { font-size: 4.4vw; line-height: 1; text-shadow: 0 var(--px) 0 #6b3a0c, 0 0 14px rgba(0, 0, 0, .7); }
+.screen .arena.scene .stage { position: absolute; z-index: 6; top: 24%; left: 50%; width: 58%; min-height: 0; transform: translateX(-50%); margin: 0; padding: 0; background: none; border: 0; }
+.arena.scene .stage-hint { margin: 0; padding: 1vw 1.6vw; font-size: 1.5vw; line-height: 1.5; font-weight: 800; color: #fff; background: rgba(20, 14, 30, .84); box-shadow: 0 0 0 var(--px) #f7c948; }
+body.pk-on .arena.scene .stage-hint { display: none; }
+/* 小人：left／bottom 由程式給（腳底的位置），名字掛在腳下 */
+.arena.scene .crowd-one { position: absolute; z-index: 3; width: auto; transform: translateX(-50%); }
+.arena.scene .crowd-name { position: absolute; top: calc(100% + var(--px) * 3); left: 50%; transform: translateX(-50%); max-width: none; padding: 0 .55em; font-size: max(13px, 1.05vw); line-height: 1.55; color: #fff;
+  background: color-mix(in srgb, var(--team-lo, #222) 88%, #000); box-shadow: inset 0 -2px 0 var(--team, var(--gold)); text-shadow: none; }
+.arena.scene .crowd-one.far .crowd-name { display: none; }
+.arena.scene .crowd-one.on-rope { height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+.arena.scene .crowd-one.on-rope .sprite { margin-top: calc(var(--fh) * var(--s) * var(--rope, .62) * -1); }
+.arena.scene .crowd-one.on-rope .crowd-name { top: calc(25px * var(--cs) + var(--px) * 3); }
+.arena.scene .scn-knot { top: auto; transform: translate(-50%, 50%); z-index: 4; transition: none; }
+.arena.scene .crowd-one.trip { animation: scn-trip .5s; }
+@keyframes scn-trip { 20%, 60% { transform: translateX(-50%) rotate(-5deg); } 40%, 80% { transform: translateX(-50%) rotate(5deg); } }
+/* 跳繩的提示、齊跳的喊聲 */
+.scn-cue { position: absolute; z-index: 6; left: 50%; top: 21%; transform: translateX(-50%); font-weight: 900; font-size: 2.6vw; color: #fff; opacity: .75; text-shadow: 0 var(--px) 0 #1a1423, 0 0 12px #000; }
+.scn-cue.go { font-size: 5vw; opacity: 1; line-height: .8; color: #a6ff7a; animation: scn-go .18s ease-out; }
+@keyframes scn-go { from { transform: translateX(-50%) scale(.6); } }
+.scn-shout { position: absolute; z-index: 7; transform: translate(-50%, -100%); font-weight: 900; font-size: 2.8vw; white-space: nowrap; color: var(--team-hi, #fff); text-shadow: 0 var(--px) 0 var(--team-lo, #000), 0 0 10px #000, 0 0 4px #000; animation: scn-shout 1.2s ease-out forwards; }
+@keyframes scn-shout { 0% { transform: translate(-50%, -60%) scale(.4); } 18% { transform: translate(-50%, -100%) scale(1.15); } 30% { transform: translate(-50%, -100%) scale(1); } 75% { opacity: 1; } 100% { transform: translate(-50%, -170%); opacity: 0; } }
+/* 倒數、結果（開香檳的放最上面，才不會擋到噴出來的泡沫） */
+.arena.scene .pk-count { border-radius: 0; font-size: 22vw; background: rgba(0, 0, 0, .22); }
+.arena.scene .pk-result { position: absolute; z-index: 11; left: 50%; top: 23%; translate: -50% 0; margin: 0; padding: 1vw 3.4vw; border-radius: 0; font-size: 3.6vw; line-height: 1.25; white-space: nowrap; box-shadow: 0 0 0 var(--px) #fff3b8, 0 0 0 calc(var(--px) * 2) #1a1423, 0 calc(var(--px) * 5) 0 rgba(0, 0, 0, .4); }
+.arena.scene .pk-result small { font-size: 1.5vw; }
+.arena.scene.game-shake .pk-result { top: calc(var(--px) * 8); padding: .5vw 0; width: 29%; font-size: 2.5vw; } .arena.scene.game-shake .pk-result small { font-size: 1.1vw; }
+.arena.scene.game-jump .crowd-name { top: calc(100% + var(--px) * 7); }
+
+/* ---------- 聲音模仿大賽：舞台（場景在 _scenes.html 的 voice） ----------
+   --lx --ly --lw --lh：LED 大螢幕的位置。輪盤、說明、排行榜都放在裡面；布幕拉開（.opened）才出現 */
+.screen .arena.scene.game-voice .stage { left: var(--lx); top: var(--ly); width: var(--lw); height: var(--lh); z-index: 4; transform: none; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .5s; }
+.screen .arena.scene.game-voice.opened .stage { opacity: 1; }
+.arena.scene.game-voice .stage-hint { width: 86%; background: none; box-shadow: none; font-size: 1.75vw; text-align: center; text-shadow: 0 2px 0 #000; }
+.arena.scene.game-voice .vo { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+.screen .arena.scene.game-voice .vo-wheel-box { position: absolute; left: 50%; top: 5.5%; height: 91%; width: auto; margin: 0; transform: translateX(-50%); }
+.screen .arena.scene.game-voice .vo-wheel b { font-size: 1.15vw; }
+.arena.scene.game-voice .vo-pointer { font-size: 2.6vw; top: -1vw; }
+.arena.scene.game-voice .vo-me, .arena.scene.game-voice .vo-msg { display: none; }
+.screen .arena.scene.game-voice .vo-role { margin: 1.1vw 0 0; font-size: 2.9vw; line-height: 1.2; font-weight: 900; color: #fff; text-align: center; text-shadow: 0 3px 0 #000, 0 0 18px rgba(0, 0, 0, .8); }
+.screen .arena.scene.game-voice .vo-role b { font-size: inherit; color: var(--gold-hi); }
+.arena.scene.game-voice:not([data-phase=roulette]) .vo-wheel-box, .arena.scene.game-voice[data-phase=roulette] .vo-role { display: none; }
+.arena.scene.game-voice .vo-btns { position: absolute; left: calc(100% + var(--px) * 15); top: calc(var(--px) * 42); width: calc(var(--px) * 88); margin: 0; }      /* 倒數燈牌下面 */
+.arena.scene.game-voice .vo-btns .vo-btn { width: 100%; padding: .5vw .3vw; font-size: 1.15vw; border-radius: 6px; }
+.screen .arena.scene.game-voice .vo-rank { width: 96%; height: 100%; margin: 0; align-content: center; gap: .35vw 1vw; }
+.screen .arena.scene.game-voice .vo-rank:empty { display: none; }
+.screen .arena.scene.game-voice .vo-rank li { padding: .15vw .7vw; border-radius: 6px; background: rgba(8, 4, 20, .72); }
+.screen .arena.scene.game-voice .vr-name { position: relative; font-size: 1.25vw; line-height: 1.3; } .screen .arena.scene.game-voice .vr-name small { display: block; position: absolute; right: 0; top: 0; margin: 0; line-height: 1.6vw; font-size: 1.05vw; color: #a6ff7a; } .arena.scene.game-voice .vr-rank, .arena.scene.game-voice .vr-award { font-size: 1.25vw; }
+.arena.scene.game-voice .vr-sim { height: .4vw; margin-top: .1vw; }
+.arena.scene.game-voice .vr-play { width: 1.9vw; height: 1.9vw; font-size: .85vw; }
+/* LED 上的大字（公布名次） */
+.scn-led { position: absolute; z-index: 5; left: var(--lx); top: var(--ly); width: var(--lw); height: var(--lh); display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; font-weight: 900; font-size: 6.4vw; line-height: 1.15; color: #fff; text-shadow: 0 .4vw 0 #1a0b1e, 0 0 2vw rgba(255, 200, 80, .8); }
+.scn-led em { font-style: normal; font-size: 2.6vw; color: var(--gold-hi); } .scn-led small { font-size: 2.4vw; color: #a6ff7a; }
+.scn-led.pop { animation: pop .45s cubic-bezier(.3, 1.6, .6, 1); }
+/* 階段、倒數計時：掛在 LED 兩側的燈牌 */
+.screen .arena.scene.game-voice .arena-head { display: contents; }
+.arena.scene.game-voice .arena-label, .arena.scene.game-voice .arena-timer { position: absolute; z-index: 6; top: calc(var(--px) * 34); width: calc(var(--px) * 84); height: calc(var(--px) * 26); display: grid; place-items: center; background: #140c26; box-shadow: 0 0 0 var(--px) #f7c948, 0 0 0 calc(var(--px) * 2) #1a1423, 0 0 22px rgba(247, 201, 72, .45); white-space: nowrap; }
+.arena.scene.game-voice .arena-label { left: calc(var(--lx) - var(--px) * 101); font-size: 1.55vw; text-shadow: none; }
+.arena.scene.game-voice .arena-timer { left: calc(var(--lx) + var(--lw) + var(--px) * 17); font-size: 2.6vw; text-shadow: none; }
+.arena.scene.game-voice .arena-timer:empty { display: none; }
+.arena.scene.game-voice .crowd-score { display: none; }
+.screen .arena.scene.game-voice .crowd-name { top: calc(100% + var(--px) * 2); max-width: none; font-size: 1.02vw; overflow: visible; } .arena.scene.game-voice .crowd-name i { font-style: normal; color: #a6ff7a; }
+.arena.scene.game-voice .pk-result { top: auto; bottom: calc(var(--px) * 5); padding: .3vw 2vw; font-size: 1.9vw; } .arena.scene.game-voice .pk-result small { display: inline; margin-left: 1em; font-size: 1.4vw; }
 @media (prefers-reduced-motion: reduce) { .sprite { animation-duration: 1.8s; } }
 .splash[hidden] { display: none; }
 .splash-link { cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1404,3 +1485,26 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 .give .g-card .g-gift { position: static; display: inline-block; --g: 42vh; }
 .give .g-card .g-gift + .g-gift { margin-left: 4vw; }
 .g-card p { margin: 2vh 0 0; font-size: 8vh; font-weight: 900; white-space: nowrap; color: var(--gold-hi); text-shadow: 0 6px 0 #3d0a1a, 0 0 40px rgba(0,0,0,.8); }
+
+/* 後台：比賽畫面在大螢幕，這裡只有一行進度 */
+.host-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 14px 16px; border-radius: 14px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line); }
+.host-status b { font-size: 1.15rem; color: var(--gold-hi); } .host-status a { flex: none; color: var(--gold); font-weight: 800; text-decoration: none; }
+
+/* 搶答心算、記憶挑戰、閃現辨識：答對／答錯要一眼看到。沒有字的時候也留著高度，畫面才不會跳動 */
+.arena:is(.game-math, .game-memory, .game-flash) .lane-sub { display: flex; align-items: center; height: 2.1rem; margin: 0; white-space: nowrap; font-weight: 900; }
+.arena:is(.game-math, .game-memory, .game-flash) .lane-sub:is(.ok, .no) { font-size: 1.7rem; animation: pop .3s cubic-bezier(.3, 1.6, .6, 1); }
+.arena:is(.game-math, .game-memory, .game-flash) .lane-sub.ok { color: #6dff9c; text-shadow: 0 0 14px rgba(34, 197, 94, .8); }
+.arena:is(.game-math, .game-memory, .game-flash) .lane-sub.no { color: #ff7b7b; text-shadow: 0 0 14px rgba(239, 68, 68, .8); }
+.arena:is(.game-math, .game-flash) .qinfo, .arena.game-memory .mem-info { min-height: 1.4em; font-size: 1.5rem; line-height: 1.4; font-weight: 900; }
+@media (max-height: 700px) {                                        /* 小手機：擠一點，按鈕才不會掉到畫面外 */
+  .arena:is(.game-math, .game-memory, .game-flash) .lane-sub { height: 1.7rem; }
+  .arena:is(.game-math, .game-memory, .game-flash) .lane-sub:is(.ok, .no) { font-size: 1.45rem; }
+  body:not(.screen) .game-memory .pads { max-width: 236px; }
+  body:not(.screen) .game-flash .theater { height: 19vh; min-height: 100px; } body:not(.screen) .game-flash .fly { font-size: 3.2rem; }
+  .arena:is(.game-math, .game-flash) .qinfo, .arena.game-memory .mem-info { margin: 4px 0; font-size: 1.25rem; }
+}
+.screen .scr-fit:has(.game-math, .game-memory, .game-flash) { width: 860px; }
+.screen .arena:is(.game-math, .game-memory, .game-flash) .lane-name { white-space: nowrap; }
+.screen .arena:is(.game-math, .game-memory, .game-flash) .lane-sub { height: 4rem; margin-top: 6px; font-size: 1.3rem; }
+.screen .arena:is(.game-memory, .game-flash) .lane-sub:is(.ok, .no) { font-size: 2.4rem; }
+.screen .arena.game-math .lane-sub:is(.ok, .no) { font-size: 3.2rem; }
