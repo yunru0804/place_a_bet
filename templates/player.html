@@ -91,7 +91,7 @@
   </section>
 
 {% else %}
-  {% set badges = {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if is_team or is_solo else '🔒 停止下注'), 'playing': '⚡ PK 進行中'} %}
+  {% set badges = {'voting': '🎡 選手公布中', 'open': '● 開放下注', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if is_team or is_solo else '🔒 停止下注'), 'playing': '⚡ PK 進行中'} %}
   <section class="table-card">
     <div class="round-head">
       <span class="badge {{ round.status }}">{{ badges[round.status] }}</span>
@@ -101,7 +101,7 @@
     <p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>
 
     {% if round.status == 'voting' %}
-      <div class="draw-wait"><span aria-hidden="true">🎡</span><b>看大螢幕！</b>輪盤會抽出 2 位 PK 選手</div>
+      <div class="draw-wait"><span aria-hidden="true">🎡</span><b>看大螢幕！</b>馬上公布 2 位 PK 選手</div>
 
     {% else %}
       {% if my_side %}

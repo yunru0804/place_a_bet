@@ -18,7 +18,7 @@
     <h2>開新比賽</h2>
     <form method="post" action="/admin/rounds" class="stack" id="newround">
       <div class="kind-switch">
-        <label><input type="radio" name="kind" value="pk" checked><span><i>⚡</i>PK 盤<small>輪盤抽 2 人</small></span></label>
+        <label><input type="radio" name="kind" value="pk" checked><span><i>⚡</i>PK 盤<small>抽籤或指定</small></span></label>
         <label><input type="radio" name="kind" value="team"><span><i>🪢</i>團體賽<small>兩隊對戰</small></span></label>
         <label><input type="radio" name="kind" value="solo"><span><i>🎙</i>全員賽<small>依名次給點</small></span></label>
       </div>
@@ -29,7 +29,7 @@
           </select>
         </label>
         <p class="muted small" id="game-desc"></p>
-        <p class="muted small">建立後按「抽籤」，大螢幕的輪盤會從所有玩家抽出 2 位，同隊也可以。抽完再開放下注。</p>
+        <p class="muted small">建立後再選兩位選手：按「抽籤」用大螢幕的輪盤抽，或自己指定誰跟誰 PK。選好再開放下注。</p>
       </div>
       <div id="team-fields" hidden>
         <label class="field">團體賽遊戲
@@ -64,7 +64,7 @@
       <button type="submit" class="primary" id="newround-btn">建立 PK 盤</button>
     </form>
   {% else %}
-    {% set labels = {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if round.game in NOBET_GAMES else '已關盤'), 'playing': '⚡ 比賽中'} %}
+    {% set labels = {'voting': '🎡 選手公布中', 'open': '● 開放下注', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if round.game in NOBET_GAMES else '已關盤'), 'playing': '⚡ 比賽中'} %}
     <div class="row-between">
       <span class="badge {{ round.status }}">{{ labels[round.status] }}</span>
       <span class="muted small"><span class="pk-tag">{{ '全員' if round.game in SOLO_GAMES else ('團體' if round.team_a else 'PK') }}</span> 第 {{ round.id }} 輪 · {{ round.created_at }}</span>
@@ -91,7 +91,7 @@
           <form method="post" action="/admin/rounds/{{ round.id }}/open-bets"><button type="submit" class="primary">📣 開放下注</button></form>
           <form method="post" action="/admin/rounds/{{ round.id }}/draw" onsubmit="return confirm('兩位都重抽？')"><button type="submit">重抽</button></form>
         {% elif draw %}
-          <button type="button" class="primary" disabled>🎡 大螢幕抽籤中…</button>
+          <button type="button" class="primary" disabled>🎡 大螢幕公布選手中…</button>
         {% else %}
           <form method="post" action="/admin/rounds/{{ round.id }}/draw"><button type="submit" class="primary">🎡 抽籤，抽出 2 位選手</button></form>
         {% endif %}
@@ -126,6 +126,25 @@
         <form method="post" action="/admin/rounds/{{ round.id }}/skip">
           <button type="submit" class="primary">⏭ 跳過等待</button>
         </form>
+      {% endif %}
+      {% if round.status == 'voting' and (drawn or not draw) %}
+        <details class="custom-award pick-pk">
+          <summary>{{ '換人：指定誰跟誰 PK' if drawn else '指定誰跟誰 PK' }}</summary>
+          <form method="post" action="/admin/rounds/{{ round.id }}/draw" id="pick-pk">
+            {% for k in ('a', 'b') %}
+              {% if k == 'b' %}<b>VS</b>{% endif %}
+              <select name="{{ k }}" aria-label="第 {{ loop.index }} 位選手">
+                <option value="">🎡 用抽的</option>
+                {% for t, label in TEAMS.items() %}
+                  <optgroup label="{{ label }}">{% for u in board if u.team == t %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</optgroup>
+                {% endfor %}
+                {% for u in board if not u.team %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+              </select>
+            {% endfor %}
+            <button type="submit" class="primary" disabled>選好後上場</button>
+          </form>
+          <p class="muted small">只指定一位也可以，另一位會用輪盤抽。</p>
+        </details>
       {% endif %}
       <form method="post" action="/admin/rounds/{{ round.id }}/void"
             onsubmit="return confirm('{{ '確定作廢這一場？不會發任何點數。' if round.game in NOBET_GAMES else '確定作廢這一輪？所有下注會全額退還。' }}')">
@@ -365,6 +384,19 @@
     gs.addEventListener('change', sync);
     document.getElementById('team-game').addEventListener('change', sync);
     document.getElementById('solo-game').addEventListener('change', sync);
+    sync();
+  }
+  // 指定 PK 選手：同一個人不能選兩次
+  const pp = document.getElementById('pick-pk');
+  if (pp) {
+    const sel = [...pp.querySelectorAll('select')], btn = pp.querySelector('button');
+    const sync = () => {
+      sel.forEach((s, i) => [...s.options].forEach(o => { o.disabled = !!o.value && o.value === sel[1 - i].value; }));
+      const n = sel.filter(s => s.value).length;
+      btn.disabled = !n;
+      btn.textContent = ['選好後上場', '🎡 另一位用抽的', '⚡ 就這兩位，上場！'][n];
+    };
+    sel.forEach(s => s.addEventListener('change', sync));
     sync();
   }
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
