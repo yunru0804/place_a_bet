@@ -1508,3 +1508,9 @@ body.pk-on .arena.scene .stage-hint { display: none; }
 .screen .arena:is(.game-math, .game-memory, .game-flash) .lane-sub { height: 4rem; margin-top: 6px; font-size: 1.3rem; }
 .screen .arena:is(.game-memory, .game-flash) .lane-sub:is(.ok, .no) { font-size: 2.4rem; }
 .screen .arena.game-math .lane-sub:is(.ok, .no) { font-size: 3.2rem; }
+
+/* 後台：指定 PK 選手 */
+.pick-pk { flex-basis: 100%; order: 9; margin: 6px 0 0; } .pick-pk p { margin: 8px 0 0; }
+.pick-pk form { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.pick-pk form b { font-family: var(--display); color: var(--gold); } .pick-pk select { width: 100%; min-width: 0; } .pick-pk button { grid-column: 1 / -1; }
+.draw.picked .draw-wheel { display: none; } .draw.picked .draw-slots { max-width: 70vw; margin: 0 auto; }

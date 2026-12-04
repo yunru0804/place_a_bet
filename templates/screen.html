@@ -16,7 +16,7 @@
       <span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>
       {{ round.title }}
     </div>
-    <span class="badge {{ round.status }}">{{ {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
+    <span class="badge {{ round.status }}">{{ {'voting': '🎡 選手公布中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
   {% elif in_ceremony %}
     <div class="scr-title">🎁 交換禮物</div>
   {% else %}

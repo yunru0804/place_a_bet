@@ -552,7 +552,7 @@ def admin_screen_draw(request: Request):
     with db.read() as conn:
         rnd = db.active_round(conn)
         d = db.pk_draw(conn, rnd)
-        out = {"n": d["n"], "age": d["age"], "a": rnd["player_a"], "b": rnd["player_b"]} if d else {"n": None}
+        out = {"n": d["n"], "age": d["age"], "fixed": d["fixed"], "a": rnd["player_a"], "b": rnd["player_b"]} if d else {"n": None}
     return JSONResponse(out)
 
 
@@ -664,8 +664,9 @@ def admin_create_round(request: Request, kind: str = Form("pk"), game: str = For
 
 
 @app.post("/admin/rounds/{round_id}/draw")
-def admin_draw_pk(request: Request, round_id: int):
-    return _admin_action(request, db.draw_pk, round_id, ok="開始抽籤，看大螢幕！")
+def admin_draw_pk(request: Request, round_id: int, a: str = Form(""), b: str = Form("")):
+    return _admin_action(request, db.draw_pk, round_id, a, b,
+                         ok="選手登場，看大螢幕！" if a and b else "開始抽籤，看大螢幕！")
 
 
 @app.post("/admin/rounds/{round_id}/open-bets")

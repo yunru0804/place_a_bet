@@ -24,7 +24,7 @@ INITIAL_POINTS = 1000
 MAX_BET = None              # None = 沒有上限，可以 ALL IN（只受餘額限制）
 MIN_BET = 10
 MAIN_MATCH_PRIZE = 500
-TEAM_MATCH_PRIZE = 500      # 團體賽每一場的勝隊，每位成員自動 +500
+TEAM_MATCH_PRIZE = 5000     # 團體賽每一場的勝隊，每位成員自動 +5000（改這裡時，pk/games 的 jump、shake、tug 說明文字也要改）
 
 # 順序即顯示順序
 TEAMS = {"red": "紅隊", "yellow": "黃隊", "green": "綠隊", "blue": "藍隊"}
@@ -300,18 +300,20 @@ def active_round(conn):
 
 
 # PK 盤抽籤：status 沿用 'voting'（舊資料庫的欄位限制），意思是「抽籤中」。
-# 抽中的兩人先記在 player_a / player_b，大螢幕的輪盤轉完（DRAW_SECONDS）主持人才看得到，確認後再開放下注。
-DRAW_SECONDS = 14
+# 選出的兩人先記在 player_a / player_b，大螢幕演完主持人才看得到，確認後再開放下注。
+# 主持人也可以指定選手：指定幾位 → 大螢幕的演出要幾秒（兩位都抽、抽一位、直接登場）
+DRAW_SECONDS = {0: 14, 1: 9, 2: 5}
 
 
 def pk_draw(conn, rnd) -> dict | None:
-    """這一輪的抽籤：n（第幾次抽的代號，重抽會變）、age（抽了幾秒）、done（輪盤轉完了沒）。還沒抽回傳 None。"""
+    """這一輪的抽籤：n（第幾次抽的代號，重抽會變）、fixed（主持人指定了幾位）、age（抽了幾秒）、
+    done（大螢幕演完了沒）。還沒抽回傳 None。"""
     if rnd is None or rnd["status"] != "voting" or not rnd["player_a"]:
         return None
     row = conn.execute("SELECT value FROM meta WHERE key = 'pk_draw'").fetchone()
-    n, at = row["value"].split("|") if row else ("", "0")
-    age = max(0.0, time.time() - float(at))
-    return {"n": n, "age": age, "left": max(0.0, DRAW_SECONDS - age), "done": age >= DRAW_SECONDS}
+    n, at, fixed = ((row["value"] if row else "|0") + "|0").split("|")[:3]
+    age, secs = max(0.0, time.time() - float(at)), DRAW_SECONDS[int(fixed)]
+    return {"n": n, "fixed": int(fixed), "age": age, "left": max(0.0, secs - age), "done": age >= secs}
 
 
 def get_round(conn, round_id: int):
@@ -518,23 +520,31 @@ def create_round(kind: str, game: str | None = None, team_a: str | None = None, 
         )
 
 
-def draw_pk(round_id: int) -> None:
-    """從所有玩家隨機抽兩位（機率一樣，同隊也可以）。輪盤轉完後可以重抽。"""
+def draw_pk(round_id: int, *picks: str) -> None:
+    """選出兩位 PK 選手。picks 是主持人指定的玩家 id（0～2 位，空字串 = 用抽的），
+    不夠的從其他玩家隨機抽（機率一樣，同隊也可以）。演完後可以重抽或改指定。"""
     with write() as conn:
         rnd = get_round(conn, round_id)
         if rnd is None or rnd["status"] != "voting":
             raise BetError("這一輪不是抽籤中。")
         d = pk_draw(conn, rnd)
         if d and not d["done"]:
-            raise BetError("輪盤還在轉，等一下。")
+            raise BetError("大螢幕還在公布選手，等一下。")
         everyone = users(conn)
         if len(everyone) < 2:
             raise BetError("至少要有 2 位玩家才能 PK。")
-        a, b = secrets.SystemRandom().sample(list(everyone), 2)
+        by_id = {str(u["id"]): u for u in everyone}
+        chosen = [p for p in picks if p]
+        if any(p not in by_id for p in chosen):
+            raise BetError("找不到指定的玩家。")
+        if len(set(chosen)) < len(chosen):
+            raise BetError("兩位選手不能是同一個人。")
+        rest = [u for k, u in by_id.items() if k not in chosen]
+        a, b = [by_id[p] for p in chosen] + secrets.SystemRandom().sample(rest, 2 - len(chosen))
         conn.execute("UPDATE rounds SET player_a = ?, player_b = ?, option_a = ?, option_b = ? WHERE id = ?",
                      (a["id"], b["id"], a["name"], b["name"], round_id))
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('pk_draw', ?)",
-                     (f"{secrets.token_hex(4)}|{time.time()}",))
+                     (f"{secrets.token_hex(4)}|{time.time()}|{len(chosen)}",))
 
 
 def open_pk(round_id: int) -> None:
@@ -545,9 +555,9 @@ def open_pk(round_id: int) -> None:
         if d is None:
             raise BetError("還沒抽出選手。")
         if not d["done"]:
-            raise BetError("輪盤還在轉，等一下。")
+            raise BetError("大螢幕還在公布選手，等一下。")
         if not (get_user(conn, rnd["player_a"]) and get_user(conn, rnd["player_b"])):
-            raise BetError("抽到的玩家已經被刪除，請重抽。")
+            raise BetError("選手已經被刪除，請重新抽籤或指定。")
         conn.execute("UPDATE rounds SET status = 'open' WHERE id = ?", (round_id,))
 
 

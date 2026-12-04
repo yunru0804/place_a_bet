@@ -1,4 +1,4 @@
-{# 大螢幕：PK 抽籤。輪盤轉兩次，各抽一位。需要：wheel（所有玩家的 id、name、team、vars） #}
+{# 大螢幕：PK 選手登場。輪盤轉兩次各抽一位；主持人指定的人直接登場，不轉輪盤。需要：wheel（所有玩家的 id、name、team、vars） #}
 <section class="draw" id="draw">
   <div class="draw-wheel"><div class="vo-pointer">▼</div><div class="vo-wheel idle" id="dwheel"></div></div>
   <div class="draw-side">
@@ -72,7 +72,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const a = find(s.a), b = find(s.b);
     if (!a || !b) return;
     slot(0); slot(1);
-    if (s.age < 4) {                                                   // 剛抽：轉給大家看；重新整理的話直接顯示結果
+    $('draw').classList.toggle('picked', s.fixed === 2);              // 兩位都是指定的：收起輪盤，選手放中間
+    if (s.fixed && s.age < 4) {
+      $('dtitle').textContent = s.fixed === 2 ? '下一場 PK…' : '第一位是…';
+      sfx.play('drums'); await wait(1300);
+      slot(0, a); sfx.play('coin'); fx.celebrate('small');
+      await wait(1400);
+      $('dtitle').textContent = '對上…';
+      if (s.fixed === 1) await spin(all.filter(p => p !== a), b); else await wait(700);
+    } else if (s.age < 4) {                                                   // 剛抽：轉給大家看；重新整理的話直接顯示結果
       $('dtitle').textContent = '第一位是…';
       await spin(all, a);
       slot(0, a); sfx.play('coin'); fx.celebrate('small');
