@@ -483,7 +483,7 @@ def admin_screen(request: Request):
         ctx["crowd"] = []
         def add(u, side, always=False):
             if u and (always or char_id(u["avatar"])):
-                ctx["crowd"].append({"uid": u["id"], "side": side, "name": u["name"], "vars": char_vars(u["avatar"])})
+                ctx["crowd"].append({"uid": u["id"], "side": side, "team": u["team"], "name": u["name"], "vars": char_vars(u["avatar"])})
         if rnd and rnd["kind"] == "pk" and rnd["game"] in TEAM_GAMES:   # 團體賽：兩隊有角色的人都上大螢幕
             for side, team in (("A", rnd["team_a"]), ("B", rnd["team_b"])):
                 for m in db.team_members(conn, team):
@@ -541,7 +541,8 @@ def admin_screen_state(request: Request):
         epoch = db.get_epoch(conn)
         mall = [shop.stage(conn) in shop.CEREMONY, shop.is_open(conn)]
     return JSONResponse({"round": rnd["id"] if rnd else None, "ceremony": mall[0], "shop_open": mall[1],
-                         "status": rnd["status"] if rnd else None, "epoch": epoch})
+                         "status": rnd["status"] if rnd else None, "epoch": epoch,
+                         "progress": hub.game.host_status() if hub.game else ""})
 
 
 @app.get("/admin/screen/draw")

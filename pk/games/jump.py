@@ -23,16 +23,20 @@ class JumpGame(TeamGame):
     SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 20, "min": 10, "max": 120}
     PERIOD_START = 1.05
     PERIOD_END = 0.68
-    WINDOW = 0.42          # 每拍最後這段比例才算跳過
+    WINDOW = 0.42          # 每拍最後這段比例會提示「跳！」
+    JUDGE = 0.52           # 實際判定比提示寬一點：抓拍子稍微提早起跳也算
+    LATE = 0.13            # 繩子到腳下之後這麼多秒內還算跳過
+    GRACE = 0.3            # 一拍結束後再等這麼久，收網路比較慢的手機（要比下一拍的判定開始早）
     COMBO_CAP = 5
     TOGETHER = 4           # 齊跳基礎分（再乘連續齊跳次數，最後除人數）
     CLIENT_JS = r"""
-  let jumpedBeat = -1, jmOn = false, jmDenied = false, jmLast = 0, jmShown = null;
+  const jmDone = {};                     // 第幾拍 → 'ok' | 'early'
+  let jmOn = false, jmDenied = false, jmShown = null, jmCued = 0, jmTried = 0;
   // 現在是不是在「該跳」的區間：用本機時間即時算（伺服器只在每拍開頭送一次狀態）
-  const jmWindow = () => st && st.phase === 'play' && st.beat_in != null
-    && at(st.beat_in) - performance.now() <= st.window_ms;
+  const jmLeft = () => at(st.beat_in) - performance.now();
+  const jmWindow = () => st && st.phase === 'play' && st.beat_in != null && jmLeft() <= st.window_ms;
   const jmPaint = () => {
-    const on = jmWindow(), used = jumpedBeat === st.beat;
+    const on = jmWindow(), used = jmDone[st.beat];
     const key = `${st.beat}|${on}|${used}`;
     if (key === jmShown) return;
     jmShown = key;
@@ -40,29 +44,66 @@ class JumpGame(TeamGame):
     $('jr').classList.toggle('wait', !on);
     if ($('jrkid')) $('jrkid').textContent = on ? '🤸' : '🧍';
     const hint = $('jrhint'), b = $('jrbtn');
-    if (side && used) hint.textContent = '跳過！等下一拍';
+    if (side && used) hint.textContent = used === 'ok' ? '跳過！等下一拍' : '太早了！等「跳！」再跳';
     else hint.textContent = on ? (jmOn ? '跳！（往上一頓）' : '跳！') : '等繩子過來…';
-    if (b) { b.disabled = used; b.textContent = used ? '已跳 ✓' : (on ? '跳！' : '等拍子'); }
+    if (b) { b.disabled = !!used; b.textContent = used ? (used === 'ok' ? '跳過 ✓' : '太早了') : (on ? '跳！' : '等拍子'); }
   };
   const JUMP_IDLE = {phase: 'ready'};
   const JM_NEED_PERM = !!(typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission);
   const JM_HTTP = JM_NEED_PERM && !window.isSecureContext;
-  const JM_G = 17;          // 合加速度超過約 1.7g 算「往上一頓」（起跳或把手機往上甩）
-  const JM_COOLDOWN = 450;  // 落地那一下也會很大，冷卻 0.45 秒避免算成下一拍偷跑
-  const doJump = () => {
-    if (GAME !== 'jump' || !st || st.phase !== 'play' || jumpedBeat === st.beat) return;
-    jumpedBeat = st.beat;
-    send({a: 'jump'}); buzz(18, 'jump');
+  // 體感：只看「往上」的速度。先分出重力的方向，把往上的加速度累加成速度，超過門檻就是起跳。
+  //   左右甩、走路晃動不會累積往上的速度；落地的撞擊只是把往下的速度抵銷掉，也不會誤判。
+  const JM_V = 0.75;        // 往上的速度（公尺／秒）。真的跳約 1.5～2.5，把手機往上一頓約 1
+  const JM_LAG = 70;        // 從起跳到累積夠速度大約慢這麼多毫秒，判定時還給玩家
+  const jm = {g: null, v: 0, t: 0, air: 0, calm: 0, fused: false};
+  const jmSense = e => {    // 偵測到起跳回 true
+    const a = e.accelerationIncludingGravity, l = e.acceleration;
+    if (!a || a.x == null) return false;
+    let dt = (e.timeStamp - jm.t) / 1000;
+    jm.t = e.timeStamp;
+    if (!(dt > 0 && dt < 0.2)) { jm.v = 0; dt = 0.016; }
+    const raw = [a.x, a.y, a.z];
+    // 手機有陀螺儀就直接用它分好的重力；沒有（或一直回 0）就用平均慢慢追
+    const lin = l && l.x != null ? [l.x, l.y, l.z] : null;
+    if (lin && Math.hypot(...lin) > 0.3) jm.fused = true;
+    if (lin && jm.fused) jm.g = raw.map((v, i) => v - lin[i]);
+    else { const k = jm.g ? 1 - Math.exp(-dt / 1.0) : 1; jm.g = raw.map((v, i) => (jm.g ? jm.g[i] : v) * (1 - k) + v * k); }
+    const gn = Math.hypot(...jm.g);
+    if (gn < 4) return false;
+    const up = raw.reduce((s, v, i) => s + (v - jm.g[i]) * jm.g[i], 0) / gn;     // iPhone 和 Android 的正負號相反，跟重力比就都一樣
+    jm.v = (jm.v + up * dt) * Math.exp(-dt / 0.35);
+    if (jm.air) {           // 在空中：等落地、站穩才接受下一次
+      jm.calm = Math.abs(up) < 3.5 ? jm.calm + dt : 0;
+      const ms = e.timeStamp - jm.air;
+      if ((ms > 320 && jm.calm > 0.06) || ms > 620) { jm.air = 0; jm.v = 0; }
+      return false;
+    }
+    if (jm.v < JM_V) return false;
+    jm.air = e.timeStamp; jm.calm = 0;
+    return true;
+  };
+  const doJump = (lag = 0) => {
+    if (GAME !== 'jump' || !st || st.phase !== 'play' || st.beat_in == null) return;
+    let beat = st.beat, left = jmLeft() + lag;
+    const gone = st.period_ms - left;                  // 這一拍過了多久
+    if (gone < st.late_ms && beat > 1 && !jmDone[beat - 1]) { beat--; left = -gone; }   // 剛好慢一點點：算上一拍
+    else if (lag && gone < st.period_ms * 0.25) return;      // 體感：一拍剛開始的動作多半是上一跳的餘震
+    if (jmDone[beat]) return;
+    const ok = left <= st.judge_ms;
+    jmDone[beat] = ok ? 'ok' : 'early';
+    send({a: 'jump', b: beat, left: Math.round(left)});       // 附上「自己畫面上還剩幾毫秒」，網路慢也不吃虧
+    buzz(18, ok ? 'jump' : 'bad');
     ME.hop();                                          // 有跳才讓角色跳一次
     const b = $('jrbtn'); if (b) pop(b);
     G.jump.render(st);
   };
   const onJumpMotion = e => {
-    const g = e.accelerationIncludingGravity;
-    if (!g) return;
-    const m = Math.hypot(g.x || 0, g.y || 0, g.z || 0);
-    const now = performance.now();
-    if (m > JM_G && now - jmLast > JM_COOLDOWN) { jmLast = now; doJump(); }
+    if (!jmSense(e)) return;
+    if (st && st.phase === 'play') return doJump(JM_LAG);
+    if (!st || st.phase === 'ready') {                 // 開賽前試跳：讓大家知道手機有感應到
+      jmTried++; ME.hop(); buzz(18, 'jump');
+      G.jump.render(st || JUMP_IDLE);
+    }
   };
   const armJump = async () => {
     if (jmOn || JM_HTTP) return;
@@ -136,7 +177,8 @@ class JumpGame(TeamGame):
           : !side ? '繩子要轉了…'
           : JM_HTTP ? '這個網址不能用體感，比賽時請按按鈕跳'
           : jmDenied ? '動作權限被拒絕：比賽時請按按鈕跳，或關掉分頁重開連結再開啟'
-          : jmOn ? '體感已開啟！拿著手機，繩子到腳下時往上跳' : '先按「開啟體感」→ 選「允許」';
+          : jmTried ? `感應到了 ✓（試跳 ${jmTried} 下）就是這樣跳！`
+          : jmOn ? '體感已開啟！現在可以先試跳一下' : '先按「開啟體感」→ 選「允許」';
         if (b) {
           const canArm = s.phase !== 'done' && !jmOn && !JM_HTTP && !jmDenied;
           b.disabled = !canArm;
@@ -158,6 +200,7 @@ class JumpGame(TeamGame):
         arc.classList.toggle('front', foot);
       }
       if ($('jr')) jmPaint();
+      if (side && jmCued !== st.beat && jmWindow()) { jmCued = st.beat; if (window.sfx) sfx.play('tick'); }      // 該跳了：滴一聲，不用一直盯著螢幕
     },
   };
 """
@@ -173,6 +216,7 @@ class JumpGame(TeamGame):
         self.period = self.PERIOD_START
         self.beat_end = 0.0
         self.jumped: set[int] = set()
+        self.last = (0, 0.0, self.PERIOD_START, set())      # 上一拍：編號、結束時間、長度、跳過的人（還沒結算）
 
     def _add(self, side: str, raw: float) -> None:
         self.score[side] += raw / self.size[side]
@@ -200,6 +244,8 @@ class JumpGame(TeamGame):
             "beat": self.beat,
             "period_ms": int(self.period * 1000),
             "window_ms": int(self.period * self.WINDOW * 1000),
+            "judge_ms": int(self.period * self.JUDGE * 1000),
+            "late_ms": int(self.LATE * 1000),
             "beat_in": beat_in,
         }
         if self.phase == "done":
@@ -210,14 +256,23 @@ class JumpGame(TeamGame):
         if data.get("a") != "jump" or self.phase != "play" or self.uid is None:
             return
         uid, now = self.uid, self.now()
-        if uid in self.jumped or now > self.beat_end:
+        beat, end, period, jumped = self.beat, self.beat_end, self.period, self.jumped
+        if data.get("b") == self.last[0] and beat > 1:       # 上一拍的跳躍，路上花了點時間才到
+            beat, end, period, jumped = self.last
+        if uid in jumped or now > end + self.GRACE:
             return
-        self.jumped.add(uid)
+        # 以玩家自己畫面上的時間為準（看到的和送出的都會慢，加起來最多補 0.6 秒）
+        left = end - now
+        try:
+            left = min(max(float(data["left"]) / 1000, left), left + 0.6)
+        except (KeyError, TypeError, ValueError):
+            pass
+        if left < -self.LATE:
+            return
+        jumped.add(uid)
         self.count_act(uid)                     # 太早跳也算有跳（角色要跳起來）
-        window_start = self.beat_end - self.period * self.WINDOW
-        if now < window_start:
+        if left > period * self.JUDGE + 0.01:
             self.combo_user[uid] = 0
-            self.dirty = True
             return
         c = self.combo_user.get(uid, 0) + 1
         self.combo_user[uid] = c
@@ -225,20 +280,19 @@ class JumpGame(TeamGame):
         self.pts_user[uid] = self.pts_user.get(uid, 0) + pts
         self.jumps[side] += 1
         self._add(side, pts)
-        self.dirty = True
 
-    def _resolve_beat(self):
-        for uid, side in self.sides.items():
-            if uid not in self.jumped:
+    def _resolve_beat(self, jumped: set[int]) -> None:
+        for uid in self.sides:
+            if uid not in jumped:
                 self.combo_user[uid] = 0
         for side in "AB":
             members = [u for u, s in self.sides.items() if s == side]
-            if members and all(u in self.jumped for u in members):
+            if members and all(u in jumped for u in members):
                 self.together[side] += 1
                 self._add(side, self.TOGETHER * self.together[side] * len(members))
             else:
                 self.together[side] = 0
-        self.jumped = set()
+        self.dirty = True
 
     async def run(self):
         await self.countdown()
@@ -252,11 +306,15 @@ class JumpGame(TeamGame):
             self.jumped = set()
             self.beat_end = self.now() + self.period
             await self.push()
+            if self.beat > 1:                   # 先等一下還在路上的，再結算上一拍
+                await self.wait(lambda: False, self.GRACE)
+                self._resolve_beat(self.last[3])
             remain = self.beat_end - self.now()
             if remain > 0:
                 await self.wait(lambda: False, remain)
-            self._resolve_beat()
-            self.dirty = True
+            self.last = (self.beat, self.beat_end, self.period, self.jumped)
+        await self.wait(lambda: False, self.GRACE)
+        self._resolve_beat(self.last[3])
         self.score = {s: round(self.score[s]) for s in "AB"}
         await self.set_phase("done")
 

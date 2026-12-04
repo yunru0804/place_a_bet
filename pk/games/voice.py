@@ -4,11 +4,13 @@
 （第 1 名 1500、第 2 名 1400…每名少 100，最少 100；同分同名次同點數）。
 主持人可以按「跳過等待」直接進到下一步。
 
-相似度（前端 Meyda 抽特徵、伺服器比對）：
-1. 手機把錄音轉成 16kHz，每 512 點取一格 MFCC（第 1～12 維；第 0 維是音量，丟掉），頭尾靜音裁掉。
-2. 每段錄音各自減掉自己的平均（CMN），抵消不同手機麥克風的差異。
-3. 用 DTW 把快慢不同的兩段對齊，每格用 cosine 距離，總距離除以路徑長度。
-4. 距離換成 0～100 分（用 macOS 合成語音校正過：同一句話不同人約 75～95 分，不同句子 / 雜音 40 分以下）。
+相似度（手機抽特徵、伺服器比對）：
+1. 手機把錄音轉成 16kHz，每 25 毫秒一格，記下音色（MFCC 第 1～12 維）、音量、音高。
+   先用最安靜的幾格估計現場的背景雜音扣掉，再裁掉頭尾沒聲音的部分。
+2. 每段錄音各自減掉自己的平均（CMN），抵消不同手機麥克風的差異；加上前後格的變化量，咬字才分得清楚。
+3. 用 DTW 把快慢不同的兩段對齊。大聲的格子才算數，停頓、雜音的份量很小；一邊有聲音一邊沒有要扣分（節奏）。
+4. 沿著對齊的結果比音高的起伏（先扣掉兩個人的音高差，男生學女生不吃虧），佔 35%。抓不到音高就只比音色。
+5. 距離換成 0～100 分。參數用合成的人聲、怪叫加上雜音調過：同一句話不同人多半 60～95 分，不同句子多半 10 分上下。
 """
 
 import asyncio
@@ -20,57 +22,86 @@ import db
 from pk.base import SoloGame
 
 # ---------------- 相似度 ----------------
-SCORE_MID = 0.24      # 距離 = 這個值時 50 分
-SCORE_SLOPE = 0.045   # 越小 → 分數對距離越敏感
-MIN_FRAMES = 8        # 有聲音的格數少於這個（約 0.25 秒）當作沒錄到
+HOP_SEC = 0.025       # 一格幾秒（要跟前端 VX.HOP 一致）
+SCORE_MID = 0.56      # 距離 = 這個值時 50 分
+SCORE_SLOPE = 0.08    # 越小 → 分數對距離越敏感
+PITCH_WEIGHT = 0.35   # 音高起伏佔的比例
+PITCH_CAP = 5.0       # 音高差幾個半音以上就算完全不像
+DELTA = 1.5           # 前後格變化量的份量
+MIN_FRAMES = 10       # 有聲音的格數少於這個（約 0.25 秒）當作沒錄到
 
 
-def _cmn_unit(x):
-    """減掉平均（CMN）後每格正規化成單位向量，cosine 距離 = 1 - 內積。"""
-    n, d = len(x), len(x[0])
-    mu = [sum(r[j] for r in x) / n for j in range(d)]
+def _prep(x):
+    """每格 → (單位向量, 份量 0.15～1, 音高)。"""
+    n = len(x)
+    w = [min(1.0, max(0.15, (r[12] + 25) / 15)) for r in x]
+    tot = sum(w)
+    mu = [sum(w[i] * x[i][j] for i in range(n)) / tot for j in range(12)]
+    c = [[r[j] - mu[j] for j in range(12)] for r in x]
     out = []
-    for r in x:
-        v = [r[j] - mu[j] for j in range(d)]
+    for i in range(n):
+        a, b = c[max(0, i - 2)], c[min(n - 1, i + 2)]
+        v = [c[i][j] + (b[j] - a[j]) * DELTA for j in range(12)]
         norm = math.sqrt(sum(t * t for t in v)) or 1e-9
         out.append([t / norm for t in v])
-    return out
+    return out, w, [r[13] for r in x]
 
 
 def dtw_distance(a, b) -> float:
-    a, b = _cmn_unit(a), _cmn_unit(b)
+    (va, wa, pa), (vb, wb, pb) = _prep(a), _prep(b)
     n, m = len(a), len(b)
     inf = float("inf")
-    prev = [0.0] + [inf] * m
+    reach = max(8, 0.3 * max(n, m))          # 只在對角線附近找，不會把整句硬拉成別句
+    prev, back = [0.0] + [inf] * m, []
     for i in range(1, n + 1):
-        cur = [inf] * (m + 1)
-        ai = a[i - 1]
-        for j in range(1, m + 1):
-            cost = 1.0 - sum(map(float.__mul__, ai, b[j - 1]))
-            cur[j] = cost + min(prev[j], cur[j - 1], prev[j - 1])
+        cur, step = [inf] * (m + 1), bytearray(m + 1)
+        v, w, mid = va[i - 1], wa[i - 1], i * m / n
+        for j in range(max(1, int(mid - reach)), min(m, int(mid + reach)) + 1):
+            u = wb[j - 1]
+            cost = abs(w - u) + min(w, u) * (1.0 - sum(map(float.__mul__, v, vb[j - 1])))
+            diag, up, left = prev[j - 1] + 2 * cost, prev[j] + cost, cur[j - 1] + cost
+            if diag <= up and diag <= left:
+                cur[j] = diag
+            elif up <= left:
+                cur[j], step[j] = up, 1
+            else:
+                cur[j], step[j] = left, 2
+        back.append(step)
         prev = cur
-    return prev[m] / (n + m)
+    # 沿著最佳路徑走回來：算總份量、收集兩邊都有音高的格子
+    i, j, total, gaps = n, m, 0.0, []
+    while i > 0 and j > 0:
+        k = back[i - 1][j]
+        total += max(wa[i - 1], wb[j - 1]) * (1 if k else 2)
+        if pa[i - 1] and pb[j - 1] and min(wa[i - 1], wb[j - 1]) > 0.3:
+            gaps.append(pa[i - 1] - pb[j - 1])
+        if k != 2:
+            i -= 1
+        if k != 1:
+            j -= 1
+    d = prev[m] / max(total, 1e-9)
+    if len(gaps) >= 10:
+        mid = sorted(gaps)[len(gaps) // 2]
+        pitch = sum(min(abs(g - mid), PITCH_CAP) for g in gaps) / len(gaps) / PITCH_CAP
+        d = d * (1 - PITCH_WEIGHT) + pitch * PITCH_WEIGHT
+    ratio = max(n, m) / min(n, m)            # 長度差太多（例如只講半句）再加距離
+    return d + min(0.4, 0.5 * max(0.0, ratio - 1.35))
 
 
 def similarity(ref, imit) -> float:
     """0～100 分。"""
     if len(ref) < MIN_FRAMES or len(imit) < MIN_FRAMES:
         return 0.0
-    d = dtw_distance(ref, imit)
-    score = 100 / (1 + math.exp((d - SCORE_MID) / SCORE_SLOPE))
-    ratio = max(len(ref), len(imit)) / min(len(ref), len(imit))
-    if ratio > 1.6:                     # 長度差太多（例如只講半句）再打折
-        score *= 1.6 / ratio
-    return round(score, 1)
+    return round(100 / (1 + math.exp((dtw_distance(ref, imit) - SCORE_MID) / SCORE_SLOPE)), 1)
 
 
 def check_feats(feats) -> list | None:
-    """前端送來的 MFCC：最多 10 秒、每格 12 維、都是有限的數字。"""
+    """前端送來的特徵：最多 10 秒、每格 14 個數字（12 維 MFCC、音量、音高）。"""
     if not isinstance(feats, list) or not (MIN_FRAMES <= len(feats) <= 400):
         return None
     out = []
     for row in feats:
-        if not isinstance(row, list) or len(row) != 12:
+        if not isinstance(row, list) or len(row) != 14:
             return None
         try:
             r = [float(v) for v in row]
@@ -87,7 +118,6 @@ class VoiceGame(SoloGame):
     title = "🎙 聲音模仿大賽"
     description = "輪盤抽一人出題，所有人（含出題者）模仿那段聲音，越像名次越前：第 1 名 +1500，每名少 100。"
     order = 10
-    VENDOR_JS = "meyda.min.js"
     CLIP_SEC = 5
     SETTING = {"attr": "CLIP_SEC", "label": "錄音長度（秒）", "fmt": "錄 {} 秒", "default": 5, "min": 3, "max": 10}
 
@@ -97,7 +127,8 @@ class VoiceGame(SoloGame):
     SPIN = 6.0             # 輪盤轉幾秒
     RECORD_TIME = 25.0     # 出題時間
     IMITATE_TIME = 45.0    # 模仿時間（可以先重複聽題目）
-    REVEAL = 30.0          # 公布排名＋大家重聽
+    REVEAL = 36.0          # 公布排名＋大家重聽
+    SHOW_SEC = 8.2         # 其中前面這幾秒：大螢幕從第 3 名公布到第 1 名，之後才出現排行榜（_scenes.html 的 SHOW.list）
     IMIT_EXTRA = 1.5       # 模仿最長 = 題目長度 + 這麼多秒（不超過 CLIP_SEC）
     GRACE = 4.0            # 時間到後再等上傳
     MAX_SPINS = 3          # 抽到的人沒出題就重抽，最多抽幾次
@@ -114,6 +145,7 @@ class VoiceGame(SoloGame):
         self.clips: dict[str, bytes] = {}
         self.ranking: list[dict] = []
         self.skipping = False
+        self.sending: set[asyncio.Task] = set()
 
     def skip(self) -> None:
         """主持人按「跳過等待」：結束目前這個階段。"""
@@ -124,6 +156,12 @@ class VoiceGame(SoloGame):
         self.skipping = False
         await self.set_phase(phase, seconds)
         await self.wait(lambda: self.skipping or done(), seconds + self.GRACE)
+
+    def host_status(self) -> str:
+        done = sum(1 for v in self.imits.values() if not v.get("pending"))
+        return {"roulette": "🎡 輪盤抽出題者", "record": f"🎙 {self.names.get(self.questioner, '')} 出題中",
+                "imitate": f"🦜 模仿中（{done}/{len(self.expected)} 人完成）",
+                "reveal": "🏆 公布排行榜中"}.get(self.phase) or super().host_status()
 
     def _clip(self, wav: bytes) -> str:
         cid = secrets.token_urlsafe(8)
@@ -146,12 +184,23 @@ class VoiceGame(SoloGame):
             d["prompt_clip"] = self.prompt["clip"]
         if self.phase == "reveal":
             d["ranking"] = self.ranking
+            gone = self.REVEAL - (self.phase_end - self.now())
+            d["reveal_in"] = max(0, int((self.SHOW_SEC - gone) * 1000)) if self.ranking else 0      # 幾毫秒後公布完
         return d
 
     def handle(self, side, data):
         # 手機開始錄音時送 {a: 'rec'}：大螢幕讓那個人的角色唱歌
         if data.get("a") == "rec" and self.phase in ("record", "imitate") and self.uid is not None:
             self.count_act(self.uid)
+        # 錄音中的音量（0～100，-1 = 錄完）：轉給大螢幕，LED 的音波跟著真的聲音跳
+        elif data.get("a") == "lv" and self.phase in ("record", "imitate") and self.uid is not None:
+            try:
+                v = max(-1, min(100, int(data.get("v"))))
+            except (TypeError, ValueError):
+                return
+            task = asyncio.create_task(self.hub.to_screen({"type": "lv", "round": self.round_id, "uid": self.uid, "v": v}))
+            self.sending.add(task)
+            task.add_done_callback(self.sending.discard)
 
     async def submit(self, uid: int, role: str, wav: bytes, feats) -> str | None:
         if uid not in self.sides:
@@ -184,7 +233,7 @@ class VoiceGame(SoloGame):
         """模仿可以錄多久：題目長度 + 1.5 秒（題目只有 3 秒就不用等滿 10 秒）。"""
         if not self.prompt:
             return self.CLIP_SEC
-        sec = len(self.prompt["feats"]) * 512 / 16000 + self.IMIT_EXTRA
+        sec = len(self.prompt["feats"]) * HOP_SEC + self.IMIT_EXTRA
         return max(2, min(self.CLIP_SEC, math.ceil(sec)))
 
     def _all_done(self) -> bool:
@@ -236,7 +285,7 @@ class VoiceGame(SoloGame):
     CLIENT_JS = r"""
   // ---- 聲音模仿大賽：輪盤 → 出題 → 全員模仿 → 排名 ----
   const VX = {
-    SR: 16000, N: 512, HOP: 512,
+    SR: 16000, N: 512, HOP: 400,         // 一格 25 毫秒（伺服器的 HOP_SEC）
     resample(pcm, from) {
       if (from === VX.SR) return pcm;
       const r = from / VX.SR, n = Math.floor(pcm.length / r), out = new Float32Array(n);
@@ -247,20 +296,82 @@ class VoiceGame(SoloGame):
       }
       return out;
     },
-    features(pcm) {
-      Meyda.bufferSize = VX.N; Meyda.sampleRate = VX.SR;
-      Meyda.numberOfMFCCCoefficients = 13; Meyda.windowingFunction = 'hanning';
-      const mf = [], rms = [];
-      for (let i = 0; i + VX.N <= pcm.length; i += VX.HOP) {
-        const r = Meyda.extract(['mfcc', 'rms'], pcm.slice(i, i + VX.N));
-        mf.push(r.mfcc); rms.push(r.rms);
+    power(re) {                           // 512 點 FFT → 能量頻譜
+      const N = VX.N, im = new Float32Array(N);
+      for (let i = 1, j = 0; i < N; i++) {
+        let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+        if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
       }
-      const peak = Math.max(0, ...rms), thr = Math.max(peak * 0.1, 0.004);
-      let s = 0, e = rms.length - 1;
-      while (s < e && rms[s] < thr) s++;
-      while (e > s && rms[e] < thr) e--;
-      const feats = [];
-      for (let i = s; i <= e; i++) feats.push(mf[i].slice(1).map(v => Math.round(v * 100) / 100));
+      for (let len = 2; len <= N; len <<= 1) {
+        const h = len >> 1, an = -2 * Math.PI / len;
+        for (let k = 0; k < h; k++) {
+          const wr = Math.cos(an * k), wi = Math.sin(an * k);
+          for (let i = k; i < N; i += len) {
+            const j = i + h, xr = re[j] * wr - im[j] * wi, xi = re[j] * wi + im[j] * wr;
+            re[j] = re[i] - xr; im[j] = im[i] - xi; re[i] += xr; im[i] += xi;
+          }
+        }
+      }
+      const p = new Float32Array(N / 2 + 1);
+      for (let i = 0; i <= N / 2; i++) p[i] = re[i] * re[i] + im[i] * im[i];
+      return p;
+    },
+    // 音高（半音）：自相關，抓不到（氣音、雜音）回 0
+    pitch(pcm, mid) {
+      const W = 640, hi = 240, lo = 16, s = mid - (W + hi >> 1);      // 約 67～1000 Hz
+      if (s < 0 || s + W + hi > pcm.length) return 0;
+      const c = new Float32Array(hi + 2);
+      let e0 = 1e-9, best = 0;
+      for (let i = 0; i < W; i += 2) e0 += pcm[s + i] * pcm[s + i];
+      for (let l = lo - 1; l <= hi; l++) {
+        let x = 0, e = 1e-9;
+        for (let i = 0; i < W; i += 2) { const b = pcm[s + i + l]; x += pcm[s + i] * b; e += b * b; }
+        c[l] = x / Math.sqrt(e0 * e);
+        if (l >= lo && l < hi && c[l] > best) best = c[l];
+      }
+      if (best < 0.6) return 0;
+      for (let l = lo; l < hi; l++) if (c[l] >= best * 0.9 && c[l] >= c[l - 1] && c[l] >= c[l + 1]) {
+        const d = c[l - 1] - 2 * c[l] + c[l + 1], f = d ? l + (c[l - 1] - c[l + 1]) / (2 * d) : l;
+        return 12 * Math.log2(VX.SR / f / 55) + 12;
+      }
+      return 0;
+    },
+    // 每格 14 個數字：音色（MFCC 1～12）、音量（dB，最大聲 = 0）、音高（半音，0 = 沒有）
+    features(pcm) {
+      const N = VX.N, B = 26, K = N / 2 + 1, mel = f => 1127 * Math.log(1 + f / 700), inv = m => 700 * (Math.exp(m / 1127) - 1);
+      const edge = [...Array(B + 2)].map((_, i) => inv(mel(90) + (mel(7200) - mel(90)) * i / (B + 1)) * N / VX.SR);
+      const bands = [], rms = [];
+      for (let i = 0; i + N <= pcm.length; i += VX.HOP) {
+        const x = new Float32Array(N); let a = 0;
+        for (let j = 0; j < N; j++) { const v = pcm[i + j]; a += v * v; x[j] = (v - 0.95 * (i + j ? pcm[i + j - 1] : 0)) * (0.5 - 0.5 * Math.cos(2 * Math.PI * j / (N - 1))); }
+        const p = VX.power(x), b = new Float32Array(B);
+        for (let k = 1; k < K; k++) for (let m = 0; m < B; m++) if (k > edge[m] && k < edge[m + 2]) b[m] += p[k] * (k < edge[m + 1] ? (k - edge[m]) / (edge[m + 1] - edge[m]) : (edge[m + 2] - k) / (edge[m + 2] - edge[m + 1]));
+        bands.push(b); rms.push(Math.sqrt(a / N));
+      }
+      const peak = Math.max(0, ...rms);
+      // 背景雜音：拿最安靜的那幾格估計，每個頻帶扣掉（整段都在出聲就不扣）
+      const order = rms.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+      const quiet = order.slice(0, Math.max(3, Math.floor(rms.length * 0.15))).filter(q => q[0] < peak * 0.35);
+      const noise = new Float32Array(B);
+      if (quiet.length >= 3) for (const [, i] of quiet) for (let m = 0; m < B; m++) noise[m] += bands[i][m] / quiet.length;
+      let top = 1e-12;
+      const clean = bands.map(b => { let s = 0; const o = b.map((v, m) => { const c = Math.max(v - 1.6 * noise[m], v * 0.03); s += c; return c; }); o.sum = s; if (s > top) top = s; return o; });
+      const db = clean.map(c => 10 * Math.log10(c.sum / top + 1e-9));
+      const sm = db.map((v, i) => Math.min(v, Math.max(db[i - 1] ?? -90, db[i + 1] ?? -90)));      // 單獨一格的雜音不算開頭
+      let s = 0, e = db.length - 1;
+      while (s < e && sm[s] < -22) s++;
+      while (e > s && sm[e] < -22) e--;
+      let pk = 0; for (const c of clean) for (const v of c) if (v > pk) pk = v;
+      const feats = [], pit = [];
+      for (let i = s; i <= e; i++) pit.push(db[i] > -25 ? VX.pitch(pcm, i * VX.HOP + N / 2) : 0);
+      for (let i = s; i <= e; i++) {
+        const l = clean[i].map(v => Math.log(Math.max(v, pk * 1e-4)));
+        const row = [];
+        for (let c = 1; c <= 12; c++) { let v = 0; for (let m = 0; m < B; m++) v += l[m] * Math.cos(Math.PI * c * (m + 0.5) / B); row.push(v); }
+        const w = [-2, -1, 0, 1, 2].map(k => pit[i - s + k]).filter(v => v).sort((a, b) => a - b);        // 中位數：去掉偶爾抓錯八度的格
+        row.push(db[i], pit[i - s] && w.length >= 3 ? w[w.length >> 1] : 0);
+        feats.push(row.map(v => Math.round(v * 100) / 100));
+      }
       return {feats, peak};
     },
     wav(pcm) {
@@ -290,26 +401,30 @@ class VoiceGame(SoloGame):
     if (!voStream) voStream = await navigator.mediaDevices.getUserMedia(
       {audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: true}});
   };
+  let voShowT = 0;
   const voRender = () => G.voice.render(st || VO_IDLE);
   const voRecord = maxSec => new Promise(resolve => {
     const src = voCtx.createMediaStreamSource(voStream);
     const proc = voCtx.createScriptProcessor(4096, 1, 1);
     const chunks = [];
-    let done = false, tm = null, heard = false, quiet = 0;
+    let done = false, tm = null, heard = false, quiet = 0, floor = 1, top = 0;
     proc.onaudioprocess = e => {
       const d = e.inputBuffer.getChannelData(0);
       chunks.push(new Float32Array(d));
       let a = 0; for (let i = 0; i < d.length; i += 8) a += d[i] * d[i];
       const rms = Math.sqrt(a / (d.length / 8));
       const lv = $('volevel'); if (lv) lv.style.width = Math.min(100, rms * 400) + '%';
+      if (!done) send({a: 'lv', v: Math.round(Math.min(100, Math.sqrt(rms) * 190))});       // 大螢幕的音波
       // 講完自動停：聽到聲音之後，連續安靜 1.2 秒就結束（不用等滿秒數）
-      if (rms > 0.03) { heard = true; quiet = 0; }
+      // 「安靜」是跟現場比：派對很吵也停得下來，講話小聲也聽得到
+      floor = Math.min(floor, Math.max(rms, 0.002)); top = Math.max(top, rms);
+      if (rms > Math.max(0.01, floor * 1.8, top * 0.15)) { if (rms > floor * 3 || rms > 0.05) heard = true; quiet = 0; }
       else if (heard && (quiet += d.length / voCtx.sampleRate) > 1.2) stop();
     };
     src.connect(proc); proc.connect(voCtx.destination);
     const stop = () => {
       if (done) return;
-      done = true; clearTimeout(tm); voRec = null;
+      done = true; clearTimeout(tm); voRec = null; send({a: 'lv', v: -1});
       proc.disconnect(); src.disconnect();
       const lv = $('volevel'); if (lv) lv.style.width = '0%';
       const n = chunks.reduce((a, c) => a + c.length, 0), pcm = new Float32Array(n);
@@ -334,7 +449,7 @@ class VoiceGame(SoloGame):
     voMsg = '分析中…'; voRender();
     const p16 = VX.resample(pcm, voCtx.sampleRate);
     const f = VX.features(p16);
-    if (f.peak < 0.01 || f.feats.length < 8) {
+    if (f.peak < 0.01 || f.feats.length < 10) {
       voBusy = false; voMsg = '沒錄到聲音，再錄一次（靠近麥克風大聲一點）'; voRender(); return;
     }
     let pk = 0; for (let i = 0; i < p16.length; i++) pk = Math.max(pk, Math.abs(p16[i]));
@@ -365,6 +480,12 @@ class VoiceGame(SoloGame):
         buf = voCache[clip] = await voCtx.decodeAudioData(await r.arrayBuffer());
       }
       const s = voCtx.createBufferSource(); s.buffer = buf; s.connect(voCtx.destination); s.start();
+      if (BIG) {                                         // 大螢幕重播：那個人在舞台上跟著唱
+        const d = buf.getChannelData(0), n = Math.ceil(buf.duration * 30), w = Math.floor(d.length / n), env = [];
+        for (let i = 0; i < n; i++) { let a = 0; for (let j = 0; j < w; j += 4) a += d[i * w + j] ** 2; env.push(Math.min(1, Math.sqrt(Math.sqrt(a / (w / 4))) * 1.6)); }
+        const r = (st.ranking || []).find(x => x.clip === clip);
+        BIG.playing(r ? r.uid : st.questioner, env, buf.duration);
+      }
     } catch (e) { voMsg = '播放失敗，再按一次'; voRender(); }
   };
   const voBtn = (act, text, cls = '', extra = '') =>
@@ -457,11 +578,17 @@ class VoiceGame(SoloGame):
           : me ? `你第 <b>${me.rank}</b> 名 <b>+${me.award}</b>・相似度 <b>${(+me.score).toFixed(1)}%</b>`
           : side ? '你這輪沒有模仿 😢' : '';
         if (s.prompt_clip) btns = voBtn('play', `▶ 原音（${qn}）`, 'play', `data-clip="${s.prompt_clip}"`);
+        const wait = at(s.reveal_in || 0) - performance.now();
+        if (wait > 30) {                                   // 大螢幕先一名一名公布，手機晚一點才看到
+          clearTimeout(voShowT); voShowT = setTimeout(voRender, wait + 20);
+          role = side ? '👀 看大螢幕公布名次！' : ''; btns = '';
+        }
         const medal = r => ['🥇', '🥈', '🥉'][r - 1] || `${r}`;
-        rank = (s.ranking || []).map(r =>
+        if (BIG) el.classList.toggle('ranked', wait <= 30 && (s.ranking || []).length > 0);
+        rank = wait > 30 ? '' : (s.ranking || []).map(r =>
           `<li class="${r.uid === VO_ME ? 'me' : ''}"><span class="vr-rank">${medal(r.rank)}</span>` +
           `<span class="vr-name">${esc(r.name)}<span class="vr-sim"><i style="width:${Math.max(2, Math.min(100, r.score))}%"></i></span>` +
-          `<small>相似度 ${(+r.score).toFixed(1)}%</small></span>` +
+          `<small>${BIG ? '' : '相似度 '}${(+r.score).toFixed(1)}%</small></span>` +
           `<span class="vr-award">+${r.award}</span>` +
           `<button type="button" class="vr-play" data-act="play" data-clip="${r.clip}">▶</button></li>`).join('');
       } else if (side) {

@@ -103,6 +103,10 @@ class BaseGame:
             except asyncio.TimeoutError:
                 pass
 
+    def host_status(self) -> str:
+        """後台顯示的一行進度（後台不放比賽畫面）。"""
+        return {"countdown": "倒數中", "done": "結算中"}.get(self.phase, "比賽進行中")
+
     def public(self) -> dict:
         return {}
 
