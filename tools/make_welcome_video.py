@@ -26,11 +26,22 @@ OUT = os.path.join(HERE, "..", NAME)
 FPS = 30
 
 
+def site_host():
+    """教學影片裡瀏覽器網址列要顯示的網址：讀 .env 的 NGROK_URL（不寫死在 repo 裡）。"""
+    try:
+        for line in open(os.path.join(HERE, "..", ".env"), encoding="utf-8"):
+            if line.startswith("NGROK_URL="):
+                return line.split("=", 1)[1].strip().strip('"\'').split("://")[-1].rstrip("/")
+    except OSError:
+        pass
+    return ""
+
+
 async def main(stills):
     async with async_playwright() as p:
         b = await p.chromium.launch(channel="chrome")
         page = await b.new_page(viewport={"width": 1920, "height": 1080})
-        await page.add_init_script("window.RENDERING = true")
+        await page.add_init_script(f"window.RENDERING = true; window.SITE_HOST = {site_host()!r}")
         await page.goto("file://" + PAGE)
         await page.evaluate("document.fonts.ready")
         await page.wait_for_timeout(500)

@@ -94,7 +94,7 @@
   <div class="step a" data-in="0.1">STEP 2</div>
   <h2 class="a" data-in="0.2">iPhone：加到主畫面，之後一點就開</h2>
   <div class="row" style="margin-top: 40px; gap: 60px; height: 640px">
-    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock"><div class="web">DS科大賭場</div><div class="url">🔒 ds-casino.ngrok.app</div><div class="bar"><span>‹</span><span>›</span><span>⬆︎</span><span>📖</span><span>⧉</span></div></div>
+    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock"><div class="web">DS科大賭場</div><div class="url">🔒 <span class="site">你的網址.ngrok.app</span></div><div class="bar"><span>‹</span><span>›</span><span>⬆︎</span><span>📖</span><span>⧉</span></div></div>
       <div class="ring a" data-in="1.6" data-fx="ring" data-box="155,734,80,90"></div></div></div><div class="cap a" data-in="1.2" style="margin-top: -270px">① 用 Safari 打開，按「分享」</div></div>
     <div class="a" data-in="3.0" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock"><div class="web">DS科大賭場</div>
       <div class="share"><div class="apps"><span></span><span></span><span></span><span></span></div><div class="item">拷貝<span>⧉</span></div><div class="item">加入閱讀列表<span>👓</span></div><div class="item">加入書籤<span>📖</span></div><div class="item last">加入主畫面<span>⊞</span></div></div></div>
@@ -108,9 +108,9 @@
 <section class="scene" data-start="25" data-dur="8">
   <h2 class="a" data-in="0.2">Android：用 Chrome 加到主畫面</h2>
   <div class="row" style="margin-top: 40px; gap: 90px; height: 640px">
-    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u">ds-casino.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div></div>
+    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u site">你的網址.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div></div>
       <div class="ring a" data-in="1.5" data-fx="ring" data-box="320,26,60,70"></div></div></div><div class="cap a" data-in="1.1" style="margin-top: -270px">① 按右上角「⋮」</div></div>
-    <div class="a" data-in="2.6" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u">ds-casino.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div>
+    <div class="a" data-in="2.6" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u site">你的網址.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div>
       <div class="amenu"><div>新增分頁</div><div>書籤</div><div>分享…</div><div>加到主畫面</div><div>電腦版網站</div></div></div>
       <div class="ring a" data-in="3.3" data-fx="ring" data-box="66,320,310,72"></div></div></div><div class="cap a" data-in="2.9" style="margin-top: -270px">② 按「加到主畫面」</div></div>
   </div>
@@ -218,6 +218,7 @@
 </section>
 
 <script>
+if (window.SITE_HOST) addEventListener("DOMContentLoaded", () => document.querySelectorAll(".site").forEach(e => e.textContent = window.SITE_HOST));
 (() => {
   const DURATION = 98, FADE = .55;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
