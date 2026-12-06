@@ -14,7 +14,7 @@ class ShakeGame(TeamGame):
     title = "🍾 開香檳"
     description = (
         "全員猛搖手機，把香檳搖到泡沫要噴出來！"
-        "先把瓶子搖爆的隊贏，勝隊每人 +5000 點。"
+        "先把瓶子搖爆的隊贏，勝隊每人 +1000 點。"
     )
     order = 30
     PER_MEMBER = 100
