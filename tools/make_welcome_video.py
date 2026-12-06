@@ -1,8 +1,11 @@
-"""把 tools/welcome_video/welcome.html 錄成 MP4（1920×1080、30fps），輸出到專案資料夾的「進場影片.mp4」。
+"""把動畫網頁錄成 MP4（1920×1080、30fps）。
+- 進場影片：tools/welcome_video/welcome.html → 專案資料夾的「進場影片.mp4」
+- 手機教學：tools/tutorial_video/tutorial.html → 「手機教學影片.mp4」（第一個參數寫 tutorial）
 
 需要：Playwright（pip install playwright；用電腦上的 Google Chrome）和 ffmpeg（brew install ffmpeg）。
-用法：python tools/make_welcome_video.py            → 產生影片
-      python tools/make_welcome_video.py 3 15 29    → 只截那幾秒的畫面（預覽用，存成 preview_<秒>.png）
+用法：python tools/make_welcome_video.py                 → 產生進場影片
+      python tools/make_welcome_video.py tutorial        → 產生手機教學影片
+      python tools/make_welcome_video.py [tutorial] 3 15 → 只截那幾秒的畫面（預覽用，存成 preview_<秒>.png）
 動畫完全由時間決定（window.seek），所以一格一格截，不會掉格。
 """
 import asyncio
@@ -13,8 +16,13 @@ import sys
 from playwright.async_api import async_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(HERE, "welcome_video", "welcome.html")
-OUT = os.path.join(HERE, "..", "進場影片.mp4")
+VIDEOS = {"welcome": ("welcome_video", "welcome.html", "進場影片.mp4"),
+          "tutorial": ("tutorial_video", "tutorial.html", "手機教學影片.mp4")}
+args = sys.argv[1:]
+KIND = args.pop(0) if args and args[0] in VIDEOS else "welcome"
+FOLDER, HTML, NAME = VIDEOS[KIND]
+PAGE = os.path.join(HERE, FOLDER, HTML)
+OUT = os.path.join(HERE, "..", NAME)
 FPS = 30
 
 
@@ -29,7 +37,7 @@ async def main(stills):
         if stills:
             for s in stills:
                 await page.evaluate(f"seek({s})")
-                await page.screenshot(path=os.path.join(HERE, "welcome_video", f"preview_{s}.png"))
+                await page.screenshot(path=os.path.join(HERE, FOLDER, f"preview_{s}.png"))
             return await b.close()
         dur = await page.evaluate("DURATION")
         ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", str(FPS), "-i", "-",
@@ -47,4 +55,4 @@ async def main(stills):
         print("完成：", os.path.abspath(OUT))
 
 
-asyncio.run(main(sys.argv[1:]))
+asyncio.run(main(args))
