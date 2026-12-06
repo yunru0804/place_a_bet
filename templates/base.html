@@ -26,7 +26,7 @@
   </main>
   <script>
   // 像素角色的圖：頁面上用到誰才抓誰，每張只抓一次（瀏覽器會留著）。
-  // 用 fetch 是為了帶 ngrok 的 header，直接寫 url() 會被 ngrok 警告頁攔下。
+  // 用 fetch 是為了帶 ngrok 的 header，直接寫 url() 會被 ngrok 免費版的警告頁攔下（付費版沒有警告頁，也照常運作）。
   (() => {
     const ids = new Set();
     document.querySelectorAll('[style*="--ch-"]').forEach(e => ids.add(e.getAttribute('style').match(/--ch-(\w+)/)[1]));

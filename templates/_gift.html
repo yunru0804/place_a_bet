@@ -3,13 +3,14 @@
 <span class="gbox" role="img" aria-label="{{ no }} 號禮物" style="--x: {{ no % 10 }}; --y: {{ no // 10 }}"></span>
 {%- endmacro %}
 
-{# 有禮物盒的頁面放一次。跟角色圖一樣用 fetch 帶 ngrok 的 header，直接寫 url() 會被 ngrok 警告頁攔下 #}
+{# 有禮物盒的頁面放一次。跟角色圖一樣用 fetch 帶 ngrok 的 header（免費版的警告頁會攔下直接寫的 url()）。
+   網址帶檔案的修改時間當版本號：瀏覽器記住這張圖，不用每次開頁面都問一次伺服器；換圖時版本號會變 #}
 {% macro gift_sheet() -%}
 <script>
 (async () => {
-  let url = '/static/gifts.png';
+  let url = '/static/gifts.png?v={{ asset_v("gifts.png") }}';
   try {
-    const r = await fetch(url, {cache: 'no-cache', headers: {'ngrok-skip-browser-warning': '1'}});
+    const r = await fetch(url, {headers: {'ngrok-skip-browser-warning': '1'}});
     if (r.ok) url = URL.createObjectURL(await r.blob());
   } catch (e) {}
   document.documentElement.style.setProperty('--gifts', `url("${url}")`);

@@ -30,6 +30,8 @@ cd place_a_bet
 
 接著打開 <http://127.0.0.1:8000/admin> 登入後台。
 
+> **活動當天**請看 [啟動說明.md](啟動說明.md)：用 `./start.sh`（自動備份、防止 Mac 睡著）和 `./tunnel.sh`（ngrok）在終端機啟動。ngrok 免費版每月只有 2 萬次請求，一場活動就會用完，活動期間要用付費版。
+
 ### 讓外面的人連進來（ngrok）
 
 網站只聽本機 `127.0.0.1:8000`，用 [ngrok](https://ngrok.com/) 開一條對外通道：
@@ -144,8 +146,10 @@ templates/
   _live.html        後台即時下注區塊
   _pkdraw.html      大螢幕的 PK 抽籤輪盤
   _drawshow.html    大螢幕的抽獎、交禮物演出（改長度時，shop.py 的 DRAW_SECONDS、HANDOVER_SECONDS 要一起改）
-  _scenes.html      大螢幕的比賽場景（跳繩＝操場、開香檳＝酒吧、拔河＝沙灘、聲音模仿＝舞台；公布名次的長度要跟 voice.py 的 SHOW_SEC 一樣）
+  _scenes.html      大螢幕的比賽場景（跳繩＝操場、開香檳＝酒吧、拔河＝沙灘、聲音模仿＝舞台、PK＝益智節目攝影棚；公布名次的長度要跟 voice.py 的 SHOW_SEC 一樣）
   _board.html       排行榜區塊
+  _scrboard.html    大螢幕的排行榜（頒獎台＋名單，名次移動的動畫在 screen.html）
+  _backdrop.html    大螢幕的賭場大廳背景（比賽場景以外的畫面）
 static/style.css    樣式（會內嵌進每個頁面，見下方說明）
 static/chars/       角色圖（tools/import_party.py 從 static/DS_party/ 轉出來；原始圖不上傳）
 static/gifts.png    禮物圖 1～99 號（tools/make_gifts.py 從 gifts_24/ 併成一張；沒有圖的號碼由程式畫，換圖後重跑）

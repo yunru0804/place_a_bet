@@ -1230,7 +1230,12 @@ body .arena .lane.has-sprite { position: relative; padding-right: 96px; min-heig
 
 /* ---------- 大螢幕團體賽：整個螢幕就是場景（templates/_scenes.html） ----------
    --px：場景一格是幾 px；--cs：小人的大小（都由程式依螢幕和人數算好） */
-.scr-stage.has-scene { position: relative; display: block; margin: -14px -32px -20px; }
+.scr-stage.has-scene { position: relative; display: block; margin: 0; }
+/* 比賽場景：拿掉上方的標題列，場景填滿整個螢幕；遊戲名稱改成左上角的小標籤 */
+body.screen:has(.has-scene) .wrap { padding: 0; }
+body.screen:has(.has-scene) .scr-top { display: none; }
+.scn-title { position: absolute; z-index: 7; left: calc(var(--px) * 4); top: calc(var(--px) * 3); padding: .15vw .9vw; font-size: 1.15vw; font-weight: 900; color: #fff; background: rgba(10, 6, 20, .72); box-shadow: 0 0 0 var(--px) rgba(247, 201, 72, .7); white-space: nowrap; pointer-events: none; }
+.scn-title b { margin-right: .5em; color: var(--gold-hi); font-family: var(--display); font-weight: 400; }
 .screen .has-scene .scr-fit { position: absolute; inset: 0; width: auto; }
 .screen .arena.scene { position: absolute; inset: 0; display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: #1a1423; overflow: hidden; }
 #scn-back, #scn-front { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
@@ -1308,6 +1313,72 @@ body.pk-on .arena.scene .stage-hint { display: none; }
 .arena.scene.game-voice .crowd-score { display: none; }
 .screen .arena.scene.game-voice .crowd-name { top: calc(100% + var(--px) * 2); max-width: none; font-size: 1.02vw; overflow: visible; } .arena.scene.game-voice .crowd-name i { font-style: normal; color: #a6ff7a; }
 .arena.scene.game-voice .pk-result { top: auto; bottom: calc(var(--px) * 5); padding: .3vw 2vw; font-size: 1.9vw; } .arena.scene.game-voice .pk-result small { display: inline; margin-left: 1em; font-size: 1.4vw; }
+
+/* ---------- PK：益智節目攝影棚（_scenes.html 的 studio） ----------
+   --mx --my --mw --mh：中間大螢幕；--pl --pr --pt --pw：兩個答題台。遊戲畫面（#stage）整個搬進 .scn-mon、等比放大 */
+.scn-mon { position: absolute; z-index: 4; left: var(--mx); top: var(--my); width: var(--mw); height: var(--mh); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.screen .arena.scene.studio .scn-mon .stage { position: static; width: 560px; transform: none; margin: 0; flex: none; }
+.arena.scene.studio .stage-hint { padding: 18px 22px; font-size: 1.35rem; line-height: 1.6; }
+.arena.scene.studio .zone { min-height: 220px; } .arena.scene.studio .theater { height: 200px; min-height: 0; }
+.arena.scene.studio .tap-btn { display: none; }
+/* 答題台上的名字、比分 */
+.screen .arena.scene.studio > .lane { top: calc(var(--pt) + var(--px) * 10); width: var(--pw); height: calc(var(--px) * 66); padding: .5vw .8vw; border-radius: 0; background: none; box-shadow: none; display: flex; flex-direction: column; justify-content: center; }
+.arena.scene.studio > #panel-A { left: var(--pl); right: auto; } .arena.scene.studio > #panel-B { right: var(--pr); left: auto; }
+.screen .arena.scene.studio .lane-top { flex-wrap: wrap; justify-content: center; gap: .2vw .6vw; margin: 0; }
+.screen .arena.scene.studio .lane[class] .lane-name { flex: none; font-size: 1.8vw; text-align: center; }
+.screen .arena.scene.studio .lane-score { flex-basis: 100%; text-align: center; font-size: 3.6vw; margin-top: .3vw; }
+.screen .arena.scene.studio .lane-sub { justify-content: center; text-align: center; height: 2.6vw; margin: .2vw 0; font-size: 1.3vw; }
+.screen .arena.scene.studio .lane-sub:is(.ok, .no) { font-size: 2.2vw; }
+.screen .arena.scene.studio .track { height: calc(var(--px) * 3); }
+.arena.scene.studio .crowd-name { display: none; }
+.arena.scene.studio .crowd-one { z-index: 3; }
+/* 回合、計時：大螢幕上方的燈牌 */
+.screen .arena.scene.studio .arena-head { top: calc(var(--px) * 3); width: auto; flex-direction: row; gap: 1.6vw; padding: .1vw 1.6vw; background: #0a0f28; box-shadow: 0 0 0 var(--px) #f7c948, 0 0 18px rgba(247, 201, 72, .4); }
+.arena.scene.studio .arena-label { font-size: 1.5vw; } .arena.scene.studio .arena-timer { font-size: 2.2vw; }
+.arena.scene.studio .pk-result { top: 34%; }
+
+/* ---------- 大螢幕的背景（_backdrop.html）＋排行榜（_scrboard.html） ---------- */
+#scr-bg { position: fixed; left: 0; top: 0; z-index: -1; image-rendering: pixelated; pointer-events: none; }
+body.screen:has(#scr-bg) .wrap { position: relative; z-index: 1; }
+body.screen:has(#scr-bg) .scr-top { background: rgba(20, 6, 14, .72); margin: -20px -32px 14px; padding: 14px 32px; border-bottom: 3px solid var(--gold); box-shadow: 0 4px 20px rgba(0, 0, 0, .5); }
+.screen .scr-live { padding: 18px 28px; border-radius: 22px; background: rgba(12, 4, 10, .78); box-shadow: 0 0 0 3px var(--gold-lo), 0 10px 40px rgba(0, 0, 0, .6); }
+.screen .draw-side h2, .screen .scr-vs { text-shadow: 0 4px 0 #000, 0 0 20px rgba(0, 0, 0, .8); }
+/* 排行榜 */
+.screen .scr-board { max-width: none; overflow: visible; display: flex; flex-direction: column; }
+.screen .scr-board h2 { margin: 0 0 1.2vh; font-size: 5.4vh; text-shadow: 0 4px 0 #000, 0 0 24px rgba(247, 201, 72, .6); }
+.screen #board { position: relative; flex: 1; min-height: 0; }
+.sb { height: 100%; display: grid; grid-template-columns: 44% 1fr; grid-template-rows: minmax(0, 1fr); gap: 3vw; }
+.sb-podium { min-height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; gap: 1vw; }
+.sb-pod { flex: 1; max-width: 15vw; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.sb-pod-char .sprite { --s: min(5.6, calc(var(--sbs, 5) * 1)); }
+.sb-pod.p1 { --sbs: 5.8; } .sb-pod.p2 { --sbs: 4.6; } .sb-pod.p3 { --sbs: 4.2; }
+@media (max-height: 900px) { .sb-pod.p1 { --sbs: 4.4; } .sb-pod.p2 { --sbs: 3.6; } .sb-pod.p3 { --sbs: 3.3; } }
+@media (max-height: 760px) { .sb-pod.p1 { --sbs: 3.4; } .sb-pod.p2 { --sbs: 2.8; } .sb-pod.p3 { --sbs: 2.6; } }
+.sb-pod-name { margin-top: .6vh; padding: .2vh 1vw; font-size: 3.4vh; font-weight: 900; color: var(--team-ink, #3a2a00); background: var(--team, var(--gold)); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sb-pod-pts { margin: .8vh 0 .4vh; font: 400 4.6vh/1 var(--display); color: var(--gold-hi); text-shadow: 0 3px 0 #000, 0 0 16px rgba(247, 201, 72, .6); }
+.sb-pod-pts small, .sb-pts small { display: block; font: 700 1.6vh/1.3 "Noto Sans TC", sans-serif; color: #e8d8b0; text-shadow: none; }
+.sb-block { width: 100%; display: grid; place-items: start center; padding-top: 1.2vh; font: 400 7vh/1 var(--display); color: rgba(26, 11, 30, .55); border: 3px solid #1a0b1e; }
+.sb-pod.p1 .sb-block { height: 22vh; background: linear-gradient(180deg, #fff3b8, #ffd45a 12%, #e0a226 60%, #a8650f); }
+.sb-pod.p2 .sb-block { height: 15vh; background: linear-gradient(180deg, #ffffff, #c8d2e6 12%, #98a3bd 60%, #5d6680); }
+.sb-pod.p3 .sb-block { height: 10vh; background: linear-gradient(180deg, #f4c08a, #d18a4c 12%, #a8602c 60%, #6b3516); }
+.sb-list { min-height: 0; list-style: none; margin: 0; padding: 0; display: grid; grid-template-rows: repeat(var(--n), minmax(0, 1fr)); gap: .8vh; max-height: 100%; align-content: center; }
+.sb-list li { display: flex; align-items: center; gap: 1.2vw; padding: 0 1.4vw; height: 100%; min-height: 0; max-height: 9vh; border-radius: 12px; position: relative; background: rgba(12, 4, 10, .78); border-left: .6vw solid var(--team, var(--gold-lo)); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); overflow: hidden; }
+.sb-list li.out { opacity: .5; }
+.sb-rank { width: 2.4em; text-align: center; font: 400 3.6vh/1 var(--display); color: var(--gold); }
+.sb-face { width: 8vh; height: 100%; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; }
+.sb-face .sprite { --s: 2.6; flex: none; }
+@media (max-height: 900px) { .sb-face .sprite { --s: 1.9; } }
+.sb-name { flex: 1; min-width: 0; font-size: 3.3vh; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--team-hi, #fff); }
+.sb-name small { margin-left: .6em; font-size: .55em; color: var(--muted); }
+.sb-pts { text-align: right; font: 400 3.8vh/1 var(--display); color: var(--gold-hi); }
+/* 名次變動、加分 */
+.sb-up { position: absolute; margin-left: -2.6vw; font: 900 2.2vh/1 "Noto Sans TC", sans-serif; color: #7dff9a; animation: sb-up 3.5s ease-out forwards; }
+@keyframes sb-up { 0% { opacity: 0; transform: translateY(8px); } 12%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.sb-plus { position: absolute; z-index: 5; pointer-events: none; font: 400 4.4vh/1 var(--display); color: #7dff9a; text-shadow: 0 3px 0 #04260f, 0 0 14px rgba(125, 255, 154, .8); animation: sb-plus 2.4s ease-out forwards; }
+.sb-plus.minus { color: #ff7b7b; text-shadow: 0 3px 0 #3a0610, 0 0 14px rgba(255, 80, 80, .7); }
+@keyframes sb-plus { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -10px) scale(1.15); } 70% { opacity: 1; transform: translate(-50%, -40px); } 100% { opacity: 0; transform: translate(-50%, -70px); } }
+.sb-glow { animation: sb-glow 1.6s ease-out; }
+@keyframes sb-glow { 0% { box-shadow: 0 0 0 4px #7dff9a, 0 0 40px #7dff9a; } 100% { box-shadow: 0 4px 14px rgba(0, 0, 0, .4); } }
 @media (prefers-reduced-motion: reduce) { .sprite { animation-duration: 1.8s; } }
 .splash[hidden] { display: none; }
 .splash-link { cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1503,7 +1574,7 @@ body.pk-on .arena.scene .stage-hint { display: none; }
   body:not(.screen) .game-flash .theater { height: 19vh; min-height: 100px; } body:not(.screen) .game-flash .fly { font-size: 3.2rem; }
   .arena:is(.game-math, .game-flash) .qinfo, .arena.game-memory .mem-info { margin: 4px 0; font-size: 1.25rem; }
 }
-.screen .scr-fit:has(.game-math, .game-memory, .game-flash) { width: 860px; }
+.screen .scr-fit:not(#scr-scene-in):has(.game-math, .game-memory, .game-flash) { width: 860px; }
 .screen .arena:is(.game-math, .game-memory, .game-flash) .lane-name { white-space: nowrap; }
 .screen .arena:is(.game-math, .game-memory, .game-flash) .lane-sub { height: 4rem; margin-top: 6px; font-size: 1.3rem; }
 .screen .arena:is(.game-memory, .game-flash) .lane-sub:is(.ok, .no) { font-size: 2.4rem; }
