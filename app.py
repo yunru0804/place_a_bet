@@ -42,7 +42,17 @@ db.init_db()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY,
                    same_site="lax", https_only=False, max_age=60 * 60 * 24 * 7)
-app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+class _CachedStatic(StaticFiles):
+    """網址有帶版本號（?v=…）的靜態檔，讓瀏覽器記住一年，不用每次問伺服器（省 ngrok 的請求次數）。"""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if b"v=" in scope.get("query_string", b"") and resp.status_code == 200:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+
+
+app.mount("/static", _CachedStatic(directory=os.path.join(BASE_DIR, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 # 樣式直接內嵌進每個頁面，不另外抓 style.css：
@@ -166,6 +176,17 @@ def vendor_js(game: str | None) -> Markup:
 
 
 templates.env.globals["vendor_js"] = vendor_js
+
+
+def asset_v(name: str) -> int:
+    """static/ 底下檔案的版本號（修改時間），換檔就會變。"""
+    try:
+        return int(os.path.getmtime(os.path.join(BASE_DIR, "static", name)))
+    except OSError:
+        return 0
+
+
+templates.env.globals["asset_v"] = asset_v
 
 
 def redirect(url: str, msg: str | None = None, error: bool = False) -> RedirectResponse:
@@ -439,6 +460,18 @@ def admin_logout(request: Request):
     return redirect("/admin/login")
 
 
+def _public_url(request: Request) -> str:
+    """玩家連結的網址：tunnel.sh 寫下的對外網址（在本機開後台也會顯示正確的連結）；沒有就用現在打開後台的網址。"""
+    try:
+        with open(os.path.join(BASE_DIR, "instance", "public_url.txt"), encoding="utf-8") as f:
+            url = f.read().strip().rstrip("/")
+        if url.startswith("https://"):
+            return url
+    except OSError:
+        pass
+    return str(request.base_url).rstrip("/")
+
+
 @app.get("/admin", response_class=HTMLResponse)
 def admin_page(request: Request):
     _require_admin(request)
@@ -453,7 +486,7 @@ def admin_page(request: Request):
             "team_counts": db.team_counts(conn),
             "prize": db.MAIN_MATCH_PRIZE,
             "team_prize": db.TEAM_MATCH_PRIZE,
-            "base_url": str(request.base_url).rstrip("/"),
+            "base_url": _public_url(request),
             "game_alive": hub.game is not None,
             "game_skip": hub.game is not None and hasattr(hub.game, "skip"),
             "msg": request.query_params.get("msg"),
@@ -543,6 +576,15 @@ def admin_screen_state(request: Request):
     return JSONResponse({"round": rnd["id"] if rnd else None, "ceremony": mall[0], "shop_open": mall[1],
                          "status": rnd["status"] if rnd else None, "epoch": epoch,
                          "progress": hub.game.host_status() if hub.game else ""})
+
+
+@app.get("/admin/screen/board", response_class=HTMLResponse)
+def admin_screen_board(request: Request):
+    """大螢幕排行榜的內容（每 5 秒換一次）。"""
+    _require_admin(request)
+    with db.read() as conn:
+        ctx = {"board": db.leaderboard(conn), "min_bet": db.MIN_BET}
+    return templates.TemplateResponse(request, "_scrboard.html", ctx)
 
 
 @app.get("/admin/screen/draw")

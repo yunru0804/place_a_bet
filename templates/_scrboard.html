@@ -1,0 +1,27 @@
+{# 大螢幕排行榜：左邊前三名的頒獎台（站著角色），右邊其他人。每 5 秒換一次內容，screen.html 會做名次移動、加分的動畫。
+   每一列都有 data-id、data-total、data-rank，動畫靠這三個比對前後的變化。 #}
+{% set top = board[:3] %}{% set rest = board[3:] %}
+<div class="sb" style="--n: {{ [rest|length, 1]|max }}">
+  <div class="sb-podium">
+    {% for i in (1, 0, 2) if i < top|length %}
+      {% set u = top[i] %}{% set v = char_vars(u.avatar) %}
+      <div class="sb-pod p{{ i + 1 }}{{ ' team-' ~ u.team if u.team }}" data-id="{{ u.id }}" data-total="{{ u.total }}" data-rank="{{ u.rank }}">
+        <div class="sb-pod-char"><div class="sprite{{ '' if v else ' noface' }}" style="{{ v }}; --row: {{ 7 if i == 0 else 6 }}"></div></div>
+        <div class="sb-pod-name">{{ u.name }}</div>
+        <div class="sb-pod-pts"><b class="sb-num">{{ u.total }}</b>{% if u.pending %}<small>押注中 {{ u.pending }}</small>{% endif %}</div>
+        <div class="sb-block"><span>{{ u.rank }}</span></div>
+      </div>
+    {% endfor %}
+  </div>
+  <ol class="sb-list">
+    {% for u in rest %}
+      {% set v = char_vars(u.avatar) %}{% set out = u.balance < min_bet and u.pending == 0 %}
+      <li class="{{ 'team-' ~ u.team if u.team }}{{ ' out' if out }}" data-id="{{ u.id }}" data-total="{{ u.total }}" data-rank="{{ u.rank }}">
+        <span class="sb-rank">{{ u.rank }}</span>
+        <span class="sb-face"><span class="sprite{{ '' if v else ' noface' }}" style="{{ v }}; --row: 6"></span></span>
+        <span class="sb-name">{{ u.name }}{% if out %}<small>出局</small>{% endif %}</span>
+        <span class="sb-pts"><b class="sb-num">{{ u.total }}</b>{% if u.pending %}<small>押注中 {{ u.pending }}</small>{% endif %}</span>
+      </li>
+    {% endfor %}
+  </ol>
+</div>

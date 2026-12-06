@@ -667,7 +667,114 @@
   };
   const ART = {n: ['1', '2', '3'].map((n, i) => word(n, 15, ['#6b3a0c', '#343c54', '#4a220c'][i]))};
 
-  const SCENES = {jump, shake, tug, voice};
+  // ================= PK：益智節目攝影棚（6 個 PK 遊戲共用） =================
+  // 遊戲自己的畫面（題目、色塊、窗簾…）放進中間的大螢幕，等比放大；兩位選手站在答題台後面，比分在答題台上。
+  const studio = S => {
+    const PW = 140, IN = 560;                                                              // 答題台寬；遊戲畫面原本的寬度（手機版）
+    const HUE = ['#ff4fa8', '#3fc8ff', '#ffc83d', '#8a6bff', '#4fe08a'];
+    let bg, MON, mon, flash = {A: 0, B: 0}, bad = {A: 0, B: 0}, last = {}, chase = 0, hot = 0, aud = [], p = null;
+    const podX = k => k === 'A' ? 16 + PW / 2 : S.W - 16 - PW / 2, TOP = () => S.H - 112;
+    const team = k => TEAM[S.team[k]] || TEAM[''];
+    const build = () => {
+      const {W, H} = S, c = mk(W, H), g = c.g, M = W / 2, FL = H - 70;
+      MON = {x: PW + 46, y: 40, w: W - (PW + 46) * 2, h: FL - 62};
+      // 背牆：深藍，後面一圈圈的光環
+      fill(g, 0, 0, W, FL, (x, y) => ramp(['#070a1e', '#0d1435', '#152052', '#1f2e70'], .9 - Math.hypot((x - M) / W, (y - FL * .45) / FL) * 1.25, x, y));
+      for (const [r, col] of [[MON.h * .95, '#2a3c90'], [MON.h * .8, '#1b2868']]) for (let a = 0; a < TAU; a += .004) { const x = M + Math.cos(a) * r * 1.7, y = FL * .45 + Math.sin(a) * r; if (y > 0 && y < FL) R(g, col, x, y, 2, 2); }
+      for (let x = 12; x < W; x += 30) if (x < MON.x - 16 || x > MON.x + MON.w + 16) { R(g, '#0a0f28', x - 2, 0, 7, FL); for (let y = 4; y < FL; y += 5) R(g, '#1a2458', x, y, 3, 3); }
+      // 地板：亮面圓形舞台
+      fill(g, 0, FL, W, H - FL, (x, y) => { const d = y - FL, e = Math.hypot((x - M) / (W * .55), d / (H - FL) * .9); return d < 1 ? '#5a74ff' : Math.abs(e - .62) < .012 || Math.abs(e - .4) < .01 ? '#3a4cb8' : ramp(['#0b1030', '#141c4a', '#1e2a66', '#2c3c8a'], .75 - e * .6 + (((x - M) / (1 + d * .02) + 3000) % 40 < 1 ? -.25 : 0), x, y); });
+      // 大螢幕的外框（燈泡另外畫，才會跑）
+      R(g, INK, MON.x - 12, MON.y - 12, MON.w + 24, MON.h + 24); fill(g, MON.x - 11, MON.y - 11, MON.w + 22, MON.h + 22, (x, y) => ramp(['#6b3a0c', '#a8650f', '#e0a226', '#ffd45a'], .9 - (y - MON.y + 11) / (MON.h + 22) * .7, x, y));
+      R(g, INK, MON.x - 4, MON.y - 4, MON.w + 8, MON.h + 8);
+      fill(g, MON.x - 3, MON.y - 3, MON.w + 6, MON.h + 6, (x, y) => x % 3 === 0 || y % 3 === 0 ? '#060a1c' : ramp(['#091233', '#0f1d4e', '#17306e'], .85 - Math.hypot((x - M) / MON.w, (y - MON.y - MON.h * .4) / MON.h) * 1.4, x, y));
+      bg = c;
+      aud = []; for (let x = 4, i = 0; x < W; x += 13 + hash(i, 1) * 7, i++) aud.push({x, r: 7 + hash(i, 2) * 3, ph: hash(i, 3) * 6, y: H - 2 - hash(i, 4) * 6, sign: hash(i, 5) > .8});
+      const st = S.api.el.style;
+      for (const [k, v] of [['--mx', MON.x], ['--my', MON.y], ['--mw', MON.w], ['--mh', MON.h], ['--pw', PW], ['--pt', TOP()], ['--pl', podX('A') - PW / 2], ['--pr', W - podX('B') - PW / 2]]) st.setProperty(k, v * S.px + 'px');
+      fit();
+    };
+    // 遊戲畫面等比放進大螢幕
+    const fit = () => {
+      const st = S.api.el.querySelector('#stage'); if (!st || !MON) return;
+      st.style.zoom = 1; const h = st.scrollHeight || 1, z = Math.min(MON.w * S.px * .94 / IN, MON.h * S.px * .92 / h, 3.2);
+      st.style.zoom = z.toFixed(3); mon.classList.toggle('empty', !st.textContent.trim() && !st.querySelector('button, .zone, .pads, .clock'));
+    };
+    const num = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
+    const burst = (k, cols, n = 40) => { const x = podX(k); for (let i = 0; i < n; i++) { const a = rnd(Math.PI * 1.1, Math.PI * 1.9); S.add({x: x + rnd(-30, 30), y: TOP() - 4, vx: Math.cos(a) * rnd(30, 120), vy: Math.sin(a) * rnd(60, 170), g: 170, life: rnd(.8, 1.4), c: pick(cols), s: pick([2, 2, 3]), star: i % 4 === 0, front: 1}); } };
+    return {
+      build, both: true,
+      size: () => Math.min(2.3, Math.max(1.3, S.H / 148)),
+      dom(box) {
+        mon = document.createElement('div'); mon.className = 'scn-mon'; box.appendChild(mon);
+        const st = box.querySelector('#stage'); mon.appendChild(st);
+        new MutationObserver(() => requestAnimationFrame(fit)).observe(st, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class']});
+      },
+      place() {
+        for (const c of S.api.CROWD) { const o = c.sp.el.parentNode; c.x = podX(c.side); c.feet = TOP() + 30; o.style.left = c.x * S.px + 'px'; o.style.bottom = (S.H - c.feet) * S.px + 'px'; }
+      },
+      // 比分有增加 → 答題台閃、撒彩帶；答錯（✗）→ 紅光
+      panels(pp, s) {
+        for (const k of 'AB') {
+          const b = num(pp[k].big), sub = pp[k].sub || '', key = k + (s.q_no || s.round_no || '');
+          if (last[k] && b !== null && last[k].b !== null && b > last[k].b && s.game !== 'tap' && s.game !== 'stopwatch') { flash[k] = 1.2; hot = 1.2; burst(k, [team(k)[1], team(k)[2], '#fff3b8']); S.sound('coin'); }
+          if (sub.includes('✓') && !(last[k] && last[k].sub.includes('✓'))) { flash[k] = Math.max(flash[k], 1); burst(k, ['#7dff9a', '#fff3b8'], 24); }
+          if (sub.includes('✗') && !(last[k] && last[k].sub.includes('✗'))) bad[k] = 1;
+          last[k] = {b, sub};
+        }
+        p = pp; return pp;
+      },
+      back(g, t, dt) {
+        const {W, H, f, st} = S, M = W / 2, FL = H - 70, won = S.winner;
+        g.drawImage(bg, 0, 0);
+        hot = Math.max(0, hot - dt); chase += dt * (3 + hot * 10);
+        // 大螢幕外框的跑馬燈泡
+        const per = (MON.w + MON.h) * 2 + 96, n = Math.floor(per / 9);
+        for (let i = 0; i < n; i++) {
+          let d = i * per / n, x, y; const w = MON.w + 18, h = MON.h + 18;
+          if (d < w) { x = MON.x - 9 + d; y = MON.y - 9; } else if ((d -= w) < h) { x = MON.x + MON.w + 9; y = MON.y - 9 + d; } else if ((d -= h) < w) { x = MON.x + MON.w + 9 - d; y = MON.y + MON.h + 9; } else { d -= w; x = MON.x - 9; y = MON.y + MON.h + 9 - Math.min(d, h); }
+          const on = (i + Math.floor(chase)) % 3 === 0; R(g, on ? '#fff6c8' : '#7a4a10', x - 1, y - 1, 3, 3); if (on) R(g, 'rgba(255,230,140,.35)', x - 3, y - 3, 7, 7);
+        }
+        // 大螢幕沒內容（連打大賽）：顯示兩邊的比數在比賽
+        if (p && mon.classList.contains('empty') && st && st.phase !== 'countdown') {
+          for (const k of 'AB') {
+            const T = team(k), v = Math.max(0, Math.min(1, p[k].bar ?? 0)), x0 = MON.x + 24, w = MON.w - 48, y = MON.y + MON.h * (k === 'A' ? .3 : .6), h = MON.h * .18;
+            R(g, '#060a1c', x0, y, w, h); fill(g, x0, y, Math.round(w * v), h, (x, yy) => ramp([T[0], T[1], T[2]], .8 - (yy - y) / h * .7 + Math.sin(x * .3 - t * 12) * .08, x, yy));
+            R(g, '#fff', x0 + w * v - 2, y, 2, h);
+          }
+        }
+        // 聚光燈：從上面打到兩個答題台；得分時變亮
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (const k of 'AB') {
+          const x = podX(k), T = team(k), a = (.1 + flash[k] * .25) * (won && won !== k ? .3 : 1) + (won === k ? .2 : 0), sx = k === 'A' ? 40 : W - 40;
+          g.globalAlpha = a; g.fillStyle = T[2]; g.beginPath(); g.moveTo(sx - 5, 0); g.lineTo(sx + 5, 0); g.lineTo(x + 70, FL + 20); g.lineTo(x - 70, FL + 20); g.fill();
+          g.globalAlpha = a * 1.4; oval(g, T[1], x, FL + 16, 74, 10);
+        }
+        for (let i = 0; i < 4; i++) { const x = M + (i - 1.5) * 90, sw = Math.sin(t * .7 + i * 1.3) * 120; g.globalAlpha = .06 + hot * .08; g.fillStyle = HUE[(i + Math.floor(t * (hot ? 6 : .5))) % 5]; g.beginPath(); g.moveTo(x - 3, 0); g.lineTo(x + 3, 0); g.lineTo(x + sw + 30, FL); g.lineTo(x + sw - 30, FL); g.fill(); }
+        g.restore();
+        
+        // 答題台（前景，擋住腳）：桌面、隊伍顏色的面板、跑馬燈條
+        for (const k of 'AB') {
+          const T = team(k), x = Math.round(podX(k) - PW / 2), y = TOP(), fl = flash[k] = Math.max(0, flash[k] - dt), bd = bad[k] = Math.max(0, bad[k] - dt * 1.5), dim = won && won !== k;
+          R(f, INK, x - 3, y - 2, PW + 6, H - y - 22); fill(f, x - 2, y - 1, PW + 4, 8, (u, v) => v - y < 1 ? '#fff' : ramp(['#8a93b0', '#c8d2e8', '#eef2ff'], .9 - (v - y) / 8, u, v));
+          fill(f, x, y + 7, PW, H - y - 32, (u, v) => { const e = Math.min(u - x, x + PW - 1 - u); return e < 3 ? (e < 1 ? '#0d1230' : T[0]) : ramp(['#0d1230', '#161e4a', '#20306e'], .5 - (v - y) / 90 + (fl > 0 ? fl * .5 : 0), u, v); });
+          for (let i = 0; i < PW; i += 5) { const on = (i / 5 + Math.floor(chase * (k === 'A' ? 1 : -1)) + 99) % 4 === 0; R(f, bd > 0 ? '#ff4d5a' : on || fl > 0 ? T[2] : T[0], x + i + 1, H - 30, 3, 3); }
+          R(f, '#0d1230', x - 6, H - 26, PW + 12, 6); R(f, '#3a4cb8', x - 6, H - 26, PW + 12, 1);
+          if (fl > 0 || bd > 0) { f.save(); f.globalCompositeOperation = 'lighter'; f.globalAlpha = Math.min(.5, (fl || bd) * .45); R(f, bd > fl ? '#ff3344' : T[1], x, y + 7, PW, H - y - 32); f.restore(); }
+          if (dim) { f.fillStyle = 'rgba(5,8,20,.45)'; f.fillRect(x - 3, y - 2, PW + 6, H - y - 22); }
+          if (won === k && Math.random() < dt * 30) burst(k, [T[1], T[2], '#fff3b8', '#ffffff'], 2);
+        }
+        // 觀眾：得分時跳起來拍手
+        for (const a of aud) {
+          const j = Math.max(0, Math.sin(t * (4 + hot * 8) + a.ph)) * (1 + hot * 5 + (won ? 4 : 0)), y = a.y - j;
+          oval(f, '#3a4fae', a.x, y - 1, a.r, a.r); oval(f, '#0b0f26', a.x, y, a.r, a.r); R(f, '#0b0f26', a.x - a.r - 2, y + a.r - 2, a.r * 2 + 4, 10);
+          if (hot || won) { const w = Math.sin(t * 18 + a.ph) * 2; R(f, '#0b0f26', a.x - a.r - 3 + w, y - a.r - 4, 3, 7); R(f, '#0b0f26', a.x + a.r + w, y - a.r - 4, 3, 7); }
+        }
+      },
+    };
+  };
+
+  const SCENES = {jump, shake, tug, voice, tap: studio, reaction: studio, math: studio, memory: studio, stopwatch: studio, flash: studio};
 
   // ---------- 引擎 ----------
   window.bigScene = (game, api) => {
@@ -677,6 +784,7 @@
     back.id = 'scn-back'; front.id = 'scn-front';
     el.prepend(back); el.appendChild(front);
     el.classList.add('scene');
+    if (SCENES[game] === studio) el.classList.add('studio');
     const g = back.getContext('2d'), f = front.getContext('2d');
     const teamOf = k => (document.getElementById('panel-' + k).className.match(/team-(\w+)/) || [])[1] || '';
     let parts = [], last = 0;
@@ -703,6 +811,9 @@
     for (const c of api.CROWD) { const o = c.sp.el.parentNode, n = o.querySelector('.crowd-name'); c.x = 0; el.appendChild(o); const tm = S.team[c.side] || o.dataset.team; if (tm) n.classList.add('team-' + tm); }
     const crowd = document.getElementById('crowd'); if (crowd) crowd.hidden = true;
     if (sc.dom) sc.dom(el);
+    // 標題列在場景時是隱藏的：遊戲名稱放進左上角的小標籤（團體賽的計分板就在左上，所以放到計分板下面）
+    const head = document.querySelector('.scr-title');
+    if (head) { const tag = document.createElement('div'); tag.className = 'scn-title'; tag.innerHTML = `<b>DS科大賭場</b>${head.textContent.trim().replace(/\s+/g, ' ')}`; el.appendChild(tag); if (S.team.A && game !== 'voice' && SCENES[game] !== studio) tag.style.top = 'auto', tag.style.bottom = 'calc(var(--px) * 3)'; }
     const resize = () => {
       const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
       S.px = Math.max(1, w / 640, h / 420); S.W = Math.ceil(w / S.px); S.H = Math.ceil(h / S.px);

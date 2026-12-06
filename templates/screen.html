@@ -25,8 +25,9 @@
   {% endif %}
 </header>
 
+{% if not (arena and (round.game in ('jump', 'shake', 'tug', 'voice') or round.game in PK_GAMES)) %}{% include "_backdrop.html" %}{% endif %}{# 比賽場景有自己的背景 #}
 {% if arena %}
-  {% set scene = round.game in ('jump', 'shake', 'tug', 'voice') %}{# 團體賽、聲音模仿：場景佔滿整個螢幕 #}
+  {% set scene = round.game in ('jump', 'shake', 'tug', 'voice') or round.game in PK_GAMES %}{# 團體賽、聲音模仿、PK：場景佔滿整個螢幕 #}
   {% if scene %}{% include "_scenes.html" %}{% endif %}
   <section class="scr-stage{{ ' has-scene' if scene }}" id="{{ 'scr-scene' if scene else 'scr-stage' }}">
     <div class="scr-fit{{ ' wide' if round.team_a else ' solo' if round.game in SOLO_GAMES }}" id="{{ 'scr-scene-in' if scene else 'scr-fit' }}">
@@ -50,7 +51,7 @@
 {% else %}
   <section class="scr-board">
     <h2>🏆 排行榜</h2>
-    <div id="board">{% include "_board.html" %}</div>
+    <div id="board">{% include "_scrboard.html" %}</div>
   </section>
 {% endif %}
 {% endblock %}
@@ -95,7 +96,37 @@
     }, ms);
   };
   swap('live', '/admin/live', 3000);
-  swap('board', '/admin/leaderboard/data', 5000);
+  // 排行榜：換內容時，名次有變的人從舊位置滑到新位置；加分的人跳出 +多少、數字往上數
+  const board = document.getElementById('board');
+  if (board) setInterval(async () => {
+    let html;
+    try { const r = await fetch('/admin/screen/board', H); if (!r.ok || r.redirected) return; html = await r.text(); } catch (e) { return; }
+    const before = {};
+    board.querySelectorAll('[data-id]').forEach(e => { before[e.dataset.id] = {rect: e.getBoundingClientRect(), total: +e.dataset.total, rank: +e.dataset.rank, pod: e.classList.contains('sb-pod')}; });
+    if (board.innerHTML === html) return;
+    board.innerHTML = html;
+    let gained = false;
+    board.querySelectorAll('[data-id]').forEach(e => {
+      const b = before[e.dataset.id]; if (!b) return;
+      const r = e.getBoundingClientRect(), total = +e.dataset.total, rank = +e.dataset.rank, pod = e.classList.contains('sb-pod');
+      if (b.pod === pod && (Math.abs(b.rect.top - r.top) > 2 || Math.abs(b.rect.left - r.left) > 2))
+        e.animate([{transform: `translate(${b.rect.left - r.left}px, ${b.rect.top - r.top}px)`}, {transform: 'none'}], {duration: 1100, easing: 'cubic-bezier(.3, .9, .3, 1)'});
+      else if (b.pod !== pod) e.animate([{opacity: 0, transform: 'translateY(40px) scale(.8)'}, {opacity: 1, transform: 'none'}], {duration: 700, easing: 'ease-out'});
+      if (total !== b.total) {
+        const d = total - b.total, n = e.querySelector('.sb-num'), tag = document.createElement('div');
+        tag.className = 'sb-plus' + (d < 0 ? ' minus' : ''); tag.textContent = (d > 0 ? '+' : '') + d;
+        const host = e.getBoundingClientRect(), bx = board.getBoundingClientRect();
+        tag.style.left = (host.right - bx.left - host.width * .18) + 'px'; tag.style.top = (host.top - bx.top) + 'px';
+        board.appendChild(tag); setTimeout(() => tag.remove(), 2500);
+        const t0 = performance.now(), from = b.total;
+        const step = now => { const p = Math.min(1, (now - t0) / 1300); n.textContent = Math.round(from + d * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+        if (d > 0) { gained = true; if (!pod) e.classList.add('sb-glow'); }
+      }
+      if (rank < b.rank && !pod) { const up = document.createElement('span'); up.className = 'sb-up'; up.textContent = `▲${b.rank - rank}`; e.prepend(up); }
+    });
+    if (gained && window.sfx) sfx.play('coin');
+  }, 5000);
   // ---- 抽順序、選禮物 ----
   const cer = document.getElementById('ceremony');
   if (cer) {

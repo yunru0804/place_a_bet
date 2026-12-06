@@ -741,6 +741,9 @@ def get_epoch(conn) -> str:
     return row["value"] if row else "0"
 
 
+KEEP_BACKUPS = 5
+
+
 def backup(tag: str) -> str:
     """把目前的資料庫完整複製到 instance/backups/，回傳備份檔路徑。"""
     from datetime import datetime
@@ -753,6 +756,14 @@ def backup(tag: str) -> str:
     finally:
         dst.close()
         src.close()
+    # 只留最新的 KEEP_BACKUPS 份，舊的刪掉，不會越積越多
+    old = sorted((f for f in os.listdir(folder) if f.startswith("bets-") and f.endswith(".db")), reverse=True)
+    for f in old[KEEP_BACKUPS:]:
+        for ext in ("", "-wal", "-shm"):
+            try:
+                os.remove(os.path.join(folder, f + ext))
+            except OSError:
+                pass
     return path
 
 

@@ -1,0 +1,66 @@
+{# 大螢幕的背景：夜晚的賭場大廳（像素風）。排行榜、下注、抽籤、交換禮物時墊在最底下。
+   中間刻意暗一點，前面的字才清楚。比賽場景（_scenes.html）有自己的背景，不用這個。 #}
+<canvas id="scr-bg" aria-hidden="true"></canvas>
+<script>
+(() => {
+  const cv = document.getElementById('scr-bg'), g = cv.getContext('2d');
+  const INK = '#140810', GOLD = ['#5a2f08', '#8f5a12', '#c98a1c', '#f2c14a', '#fff0b0'];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
+  const ramp = (c, v, x, y) => c[Math.max(0, Math.min(c.length - 1, Math.floor(Math.max(0, Math.min(1, v)) * (c.length - 1) + BAYER[(y & 3) * 4 + (x & 3)])))];
+  const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const R = (q, c, x, y, w = 1, h = 1) => { q.fillStyle = c; q.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+  const fill = (q, x0, y0, w, h, fn) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const c = fn(x, y); if (c) R(q, c, x, y); } };
+  const SYM = ['#ff4d5a', '#ffd45a', '#4fe08a', '#5aa2ff', '#c77dff'];
+  let W, H, px, bg, slots = [], drops = [], t = 0, last = 0;
+  const build = () => {
+    px = Math.max(2, Math.round(innerWidth / 640)); W = Math.ceil(innerWidth / px); H = Math.ceil(innerHeight / px);
+    cv.width = W; cv.height = H; cv.style.width = W * px + 'px'; cv.style.height = H * px + 'px';
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const q = c.getContext('2d'), FL = Math.round(H * .74), M = W / 2;
+    // 牆：酒紅色，金色的裝飾藝術柱和拱
+    fill(q, 0, 0, W, FL, (x, y) => { const p = (x + 40) % 80; if (p < 6) return p === 0 || p === 5 ? INK : GOLD[p === 1 ? 3 : p === 4 ? 1 : 2]; const ar = Math.abs(((x + 40) % 80) - 43), top = 46 - Math.sqrt(Math.max(0, 34 * 34 - ar * ar)) * .9; if (y > top + 8 && y < top + 11 && ar < 33) return GOLD[2]; return ramp(['#1a060e', '#2c0a18', '#3f0f22', '#55152c'], .9 - y / FL * .5 - Math.abs(x - M) / W * .6 + (y > top + 11 && ar < 30 ? -.25 : 0), x, y); });
+    for (let x = 0; x < W; x++) { R(q, GOLD[3], x, 14, 1, 2); R(q, GOLD[1], x, 16, 1, 1); R(q, GOLD[2], x, FL - 10, 1, 2); if (x % 6 < 3) R(q, GOLD[1], x, FL - 7, 1, 3); }
+    // 地毯：紅底金菱格，往下變亮
+    fill(q, 0, FL, W, H - FL, (x, y) => { const d = y - FL, s = 1 + d * .04, u = (x - M) / s, v = d / s * 3; const m = (Math.abs(((u % 24) + 24) % 24 - 12) + Math.abs(v % 24 - 12)); return d < 2 ? GOLD[3] : m < 2 ? GOLD[2] : m > 11 ? '#5a0f1e' : ramp(['#3a0610', '#5c0c1c', '#7c1426'], .3 + d / (H - FL) * .6, x, y); });
+    // 吊燈
+    for (const cx of [W * .22, W * .5, W * .78]) { R(q, GOLD[1], cx, 0, 1, 18); for (let i = 0; i < 5; i++) { const w = 26 - Math.abs(i - 2) * 6; for (let k = -w; k <= w; k += 3) R(q, (k + i) % 2 ? '#fff6d8' : '#ffe08a', cx + k, 20 + i * 3, 2, 2); } for (let k = -24; k <= 24; k += 6) R(q, '#fff', cx + k, 36 + (k % 12 ? 2 : 0), 1, 4); }
+    bg = c;
+    // 拉霸機：左右各三台
+    slots = [];
+    const n = 3, sw = 34, gap = 6;
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) slots.push({x: s < 0 ? 10 + i * (sw + gap) : W - 10 - sw - i * (sw + gap), y: FL - 70, w: sw, h: 76, reel: [0, 1, 2].map(() => Math.random() * 5), spin: 0, next: 2 + Math.random() * 8, lamp: Math.random() * 6, win: 0});
+  };
+  const slot = s => {
+    const {x, y, w, h} = s;
+    R(g, INK, x - 1, y - 1, w + 2, h + 2); fill(g, x, y, w, h, (u, v) => ramp(['#5c0c1c', '#8f1a2a', '#c4303f', '#e85060'], .8 - (u - x) / w * .5 - (v - y) / h * .3, u, v));
+    R(g, GOLD[3], x, y, w, 2); R(g, GOLD[1], x, y + 22, w, 1);
+    const on = (Math.floor(t * 4 + s.lamp) % 2) || s.win > 0; R(g, INK, x + w / 2 - 5, y - 9, 10, 9); R(g, on ? (s.win > 0 ? '#fff' : '#ffd45a') : '#7a4a10', x + w / 2 - 4, y - 8, 8, 7);
+    R(g, '#fff3d6', x + 3, y + 5, w - 6, 15);
+    for (let k = 0; k < 3; k++) { const rx = x + 4 + k * (w - 8) / 3, rw = (w - 8) / 3 - 1, v = s.reel[k]; R(g, '#fffdf2', rx, y + 6, rw, 13); for (let j = -1; j <= 1; j++) { const sy = y + 12 + (j - (v % 1)) * 7, idx = ((Math.floor(v) + j) % 5 + 5) % 5; if (sy > y + 5 && sy < y + 18) R(g, SYM[idx], rx + 2, sy - 2, rw - 4, 4); } }
+    R(g, '#2a0810', x + 4, y + 28, w - 8, 10); R(g, GOLD[2], x + 6, y + 31, w - 12, 2);
+    R(g, INK, x + w, y + 10, 3, 16); R(g, '#ff4d5a', x + w, y + 6 + (s.spin > 0 ? 6 : 0), 4, 4);
+    R(g, '#3a0610', x + 2, y + h - 16, w - 4, 14); R(g, GOLD[1], x + 2, y + h - 16, w - 4, 1);
+  };
+  const frame = now => {
+    const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; t += dt;
+    if (!document.hidden) {
+      g.drawImage(bg, 0, 0);
+      for (const s of slots) {
+        s.next -= dt; s.win = Math.max(0, s.win - dt);
+        if (s.next < 0 && !s.spin) { s.spin = 1.6 + Math.random(); s.jack = Math.random() < .3; }
+        if (s.spin) { s.spin -= dt; s.reel = s.reel.map((v, k) => s.spin > k * .35 ? v + dt * 18 : (s.jack ? 2 : Math.round(v))); if (s.spin <= 0) { s.spin = 0; s.next = 3 + Math.random() * 9; if (s.jack) { s.win = 2.5; for (let i = 0; i < 26; i++) drops.push({x: s.x + s.w / 2, y: s.y + 32, vx: (Math.random() - .5) * 60, vy: -40 - Math.random() * 70, life: 2}); } } }
+        slot(s);
+      }
+      drops = drops.filter(d => (d.life -= dt) > 0);
+      for (const d of drops) { d.vy += 160 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.y > H - 4) { d.y = H - 4; d.vy *= -.3; d.vx *= .6; } R(g, '#a8650f', d.x - 1, d.y - 1, 4, 4); R(g, '#ffd45a', d.x - 1, d.y - 1, 3, 3); R(g, '#fff3b8', d.x - 1, d.y - 1, 1, 1); }
+      // 吊燈閃光、掃過去的光
+      for (let i = 0; i < 14; i++) { const x = [W * .22, W * .5, W * .78][i % 3] + (hash(i, 1) - .5) * 50, y = 20 + hash(i, 2) * 16, a = Math.sin(t * 3 + i * 1.7); if (a > .7) { R(g, '#fff', x - 2, y, 5, 1); R(g, '#fff', x, y - 2, 1, 5); } }
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) { const x = W * (.2 + i * .3), sw = Math.sin(t * .35 + i * 2) * W * .25; g.globalAlpha = .05; g.fillStyle = ['#ff6b8a', '#ffd45a', '#6bc8ff'][i]; g.beginPath(); g.moveTo(x - 3, 0); g.lineTo(x + 3, 0); g.lineTo(x + sw + 50, H); g.lineTo(x + sw - 50, H); g.fill(); }
+      g.restore();
+      const v = g.createRadialGradient(W / 2, H * .5, H * .15, W / 2, H * .5, W * .62); v.addColorStop(0, 'rgba(8,2,6,.55)'); v.addColorStop(.6, 'rgba(8,2,6,.35)'); v.addColorStop(1, 'rgba(8,2,6,0)'); g.fillStyle = v; g.fillRect(0, 0, W, H);
+    }
+    requestAnimationFrame(frame);
+  };
+  build(); addEventListener('resize', build); requestAnimationFrame(frame);
+})();
+</script>
