@@ -24,7 +24,7 @@ INITIAL_POINTS = 1000
 MAX_BET = None              # None = 沒有上限，可以 ALL IN（只受餘額限制）
 MIN_BET = 10
 MAIN_MATCH_PRIZE = 500
-TEAM_MATCH_PRIZE = 5000     # 團體賽每一場的勝隊，每位成員自動 +5000（改這裡時，pk/games 的 jump、shake、tug 說明文字也要改）
+TEAM_MATCH_PRIZE = 1000     # 團體賽每一場的勝隊，每位成員自動 +1000（改這裡時，pk/games 的 jump、shake、tug 說明文字也要改）
 
 # 順序即顯示順序
 TEAMS = {"red": "紅隊", "yellow": "黃隊", "green": "綠隊", "blue": "藍隊"}

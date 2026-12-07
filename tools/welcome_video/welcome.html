@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>DS科大賭場 進場影片</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+<!--
+  進場影片（1920×1080）。文字和金額都在下面的 SCENES，改完執行 tools/make_welcome_video.py 重新產生 MP4。
+  直接用瀏覽器打開這個檔案就能預覽（會自動播放）；錄影時由程式一格一格呼叫 window.seek(秒數)，所以畫面完全由時間決定。
+-->
+<style>
+  :root { --gold: #f5c542; --gold-hi: #fff1b8; --gold-lo: #a8701a; --ink: #0a0714; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--ink); font-family: "Noto Sans TC", sans-serif; color: #fff; }
+  #bg { position: absolute; inset: 0; }
+  .scene { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; }
+  .a { will-change: transform, opacity; }
+  h1 { margin: 0; font-weight: 900; font-size: 120px; line-height: 1.15; letter-spacing: .02em; }
+  h2 { margin: 0; font-weight: 900; font-size: 96px; line-height: 1.2; }
+  p.sub { margin: 28px 0 0; font-size: 46px; font-weight: 700; color: #e9ddff; line-height: 1.55; }
+  .gold { background: linear-gradient(180deg, var(--gold-hi), var(--gold) 45%, var(--gold-lo)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 rgba(0,0,0,.35)) drop-shadow(0 0 30px rgba(245,197,66,.35)); }
+  .kicker { font-family: Cinzel, serif; font-size: 40px; letter-spacing: .5em; color: var(--gold); margin-bottom: 26px; }
+  .logo { font-size: 190px; letter-spacing: .04em; }
+  /* 金字上掃過一道光：第一層是白色光帶，跟金色漸層一起裁成文字的形狀 */
+  .shine { display: inline-block; background-image: linear-gradient(100deg, transparent 42%, rgba(255,255,255,.95) 50%, transparent 58%), linear-gradient(180deg, var(--gold-hi), var(--gold) 45%, var(--gold-lo)); background-size: 300% 100%, 100% 100%; background-repeat: no-repeat; background-position: var(--sx, 200%) 0, 0 0; }
+  .row { display: flex; gap: 56px; margin-top: 70px; }
+  .card { width: 500px; padding: 48px 40px 44px; border-radius: 36px; background: linear-gradient(160deg, rgba(255,255,255,.12), rgba(255,255,255,.03)); border: 2px solid rgba(245,197,66,.45); box-shadow: 0 30px 80px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.2); text-align: left; }
+  .card .ic { font-size: 92px; line-height: 1; }
+  .card h3 { margin: 26px 0 14px; font-size: 54px; font-weight: 900; color: var(--gold-hi); }
+  .card p { margin: 0; font-size: 34px; font-weight: 700; line-height: 1.55; color: #ddd3f5; }
+  .card b { color: var(--gold); }
+  .pill { display: inline-flex; align-items: center; gap: 26px; padding: 26px 56px; margin: 18px 0; border-radius: 999px; font-size: 56px; font-weight: 900; background: rgba(255,255,255,.08); border: 2px solid rgba(245,197,66,.5); }
+  .pill span { font-size: 70px; }
+  .phone { position: relative; width: 430px; height: 880px; border-radius: 64px; padding: 18px; background: linear-gradient(145deg, #3a3550, #121019); box-shadow: 0 40px 100px rgba(0,0,0,.6), 0 0 0 3px #4d4766, 0 0 80px rgba(245,197,66,.25); }
+  .phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 48px; display: block; }
+  .phone::before { content: ""; position: absolute; left: 50%; top: 30px; width: 120px; height: 34px; margin-left: -60px; border-radius: 20px; background: #0b0a10; z-index: 2; }
+  .split { display: flex; align-items: center; gap: 110px; text-align: left; }
+  .split p.sub { margin-top: 30px; }
+  .big-num { font-size: 300px; font-weight: 900; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .chips { position: relative; width: 260px; height: 330px; }
+  .chip { position: absolute; left: 0; width: 260px; height: 64px; border-radius: 50%; background: radial-gradient(ellipse at 50% 35%, #ff5d6c, #c3132b 60%, #7c0718); box-shadow: 0 6px 0 #5b0512, inset 0 0 0 10px rgba(255,255,255,.18); }
+  .chip::after { content: ""; position: absolute; inset: 14px 50px; border-radius: 50%; border: 4px dashed rgba(255,255,255,.7); }
+  .ticket { display: inline-flex; align-items: center; gap: 40px; padding: 34px 70px; margin-top: 60px; border-radius: 22px; font-size: 64px; font-weight: 900; color: #5b0a14; background: linear-gradient(180deg, #fff6cf, #f5d97a); box-shadow: 0 20px 60px rgba(0,0,0,.5), 0 0 60px rgba(245,197,66,.4); }
+  .ticket i { font-style: normal; font-size: 80px; }
+  .note { margin-top: 56px; font-size: 52px; font-weight: 900; color: #fff; }
+  .note em { font-style: normal; color: var(--gold); }
+  .gifts { display: flex; gap: 46px; margin-top: 54px; font-size: 130px; }
+  .final { font-size: 150px; }
+</style>
+</head>
+<body>
+<canvas id="bg" width="1920" height="1080"></canvas>
+
+<!-- 畫面 1：開場 -->
+<section class="scene" data-start="0" data-dur="7">
+  <div class="kicker a" data-in="0.3">WELCOME TO</div>
+  <h1 class="a" data-in="0.6" data-fx="zoom"><span class="gold logo shine">DS科大賭場</span></h1>
+  <p class="sub a" data-in="1.6">今晚，用籌碼贏走你想要的禮物 🎁</p>
+</section>
+
+<!-- 畫面 2：拿出手機 -->
+<section class="scene" data-start="7" data-dur="8">
+  <div class="split">
+    <div class="phone a" data-in="0.2" data-fx="rise"><img src="phone_home.png" alt=""></div>
+    <div>
+      <h2 class="a" data-in="0.6">📱 請拿出手機</h2>
+      <p class="sub a" data-in="1.2">打開你的<b class="gold">專屬連結</b><br>就是你今晚的遊戲畫面</p>
+      <p class="sub a" data-in="2.2">下注、玩遊戲、看排行榜<br>全部在手機上</p>
+    </div>
+  </div>
+</section>
+
+<!-- 畫面 3：起始籌碼 -->
+<section class="scene" data-start="15" data-dur="7">
+  <h2 class="a" data-in="0.2">每人起始籌碼</h2>
+  <div class="split" style="margin-top: 40px; gap: 70px">
+    <div class="chips a" data-in="0.5" data-fx="stack"></div>
+    <div class="big-num gold a" data-in="0.6" data-count="1000">0</div>
+  </div>
+  <p class="sub a" data-in="2.4">籌碼越多，排名越前面，禮物的機會也越大</p>
+</section>
+
+<!-- 畫面 4：三種比賽 -->
+<section class="scene" data-start="22" data-dur="10">
+  <h2 class="a" data-in="0.2">三種比賽，三種贏法</h2>
+  <div class="row">
+    <div class="card a" data-in="0.9" data-fx="rise"><div class="ic">⚡</div><h3>PK 賽</h3><p>兩位選手上場對決<br>其他人<b>下注押誰贏</b></p></div>
+    <div class="card a" data-in="1.7" data-fx="rise"><div class="ic">🪢</div><h3>團體賽</h3><p>全隊比拔河、跳繩、開香檳<br>勝隊每人 <b>+1000</b></p></div>
+    <div class="card a" data-in="2.5" data-fx="rise"><div class="ic">🎙</div><h3>全員賽</h3><p>所有人一起比聲音模仿<br><b>依名次</b>拿籌碼</p></div>
+  </div>
+</section>
+
+<!-- 畫面 5：賺籌碼 -->
+<section class="scene" data-start="32" data-dur="8">
+  <h2 class="a" data-in="0.2">籌碼怎麼變多？</h2>
+  <div style="margin-top: 56px; display: flex; flex-direction: column; align-items: center">
+    <div class="pill a" data-in="0.8" data-fx="pop"><span>🎯</span>押對 PK 賽</div>
+    <div class="pill a" data-in="1.4" data-fx="pop"><span>🏆</span>贏得團體賽、全員賽</div>
+    <div class="pill a" data-in="2.0" data-fx="pop"><span>🎰</span>到娛樂城試試手氣（拉霸、骰寶、猜大小）</div>
+  </div>
+</section>
+
+<!-- 畫面 6：用籌碼 -->
+<section class="scene" data-start="40" data-dur="8">
+  <h2 class="a" data-in="0.2">籌碼可以換什麼？</h2>
+  <div class="row">
+    <div class="card a" data-in="0.8" data-fx="rise" style="width: 620px"><div class="ic">🔍</div><h3>禮物線索</h3><p>先偷看禮物的提示<br>猜猜哪一份是你想要的</p></div>
+    <div class="card a" data-in="1.6" data-fx="rise" style="width: 620px"><div class="ic">🎟</div><h3>抽獎券</h3><p>每人先送 <b>1</b> 張<br>還可以用籌碼<b>加買</b></p></div>
+  </div>
+</section>
+
+<!-- 畫面 7：禮物環節 -->
+<section class="scene" data-start="48" data-dur="9">
+  <h2 class="a" data-in="0.2">遊戲結束，禮物時間 🎁</h2>
+  <p class="sub a" data-in="0.9">抽獎決定誰先選禮物</p>
+  <div class="ticket a" data-in="1.7" data-fx="pop"><i>🎟</i>抽獎券越多</div>
+  <div class="note a" data-in="2.6">越容易<em>先被抽到、先挑禮物！</em></div>
+</section>
+
+<!-- 結尾 -->
+<section class="scene" data-start="57" data-dur="6">
+  <p class="sub a" data-in="0.2" style="margin: 0 0 30px; font-size: 56px">準備好了嗎？</p>
+  <h1 class="a" data-in="0.8" data-fx="zoom"><span class="gold final shine">比賽開始！</span></h1>
+</section>
+
+<script>
+(() => {
+  const DURATION = 63, FADE = .55;
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const outCubic = p => 1 - Math.pow(1 - p, 3), outBack = p => 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);
+  const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  const scenes = [...document.querySelectorAll('.scene')].map(el => ({el, start: +el.dataset.start, dur: +el.dataset.dur, items: [...el.querySelectorAll('.a')]}));
+  // 籌碼堆
+  document.querySelectorAll('[data-fx=stack]').forEach(box => { for (let i = 0; i < 7; i++) { const c = document.createElement('div'); c.className = 'chip'; box.appendChild(c); } });
+
+  // ---- 背景：深紫漸層、慢慢飄的金色光點、偶爾飛過的籌碼 ----
+  const cv = document.getElementById('bg'), g = cv.getContext('2d'), W = 1920, H = 1080;
+  const dots = [...Array(70)].map((_, i) => ({x: rnd(i) * W, y: rnd(i + 99) * H, r: 2 + rnd(i + 7) * 7, sp: 8 + rnd(i + 3) * 22, ph: rnd(i + 5) * 6.28, hue: rnd(i + 11)}));
+  const drawBg = t => {
+    const gr = g.createRadialGradient(W * (.5 + .12 * Math.sin(t * .15)), H * .45, 80, W / 2, H / 2, W * .75);
+    gr.addColorStop(0, '#3b1d5e'); gr.addColorStop(.45, '#1d0f33'); gr.addColorStop(1, '#07040d');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // 斜斜的光束
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) { const x = W * (.15 + i * .24) + Math.sin(t * .3 + i * 2) * 160; const lg = g.createLinearGradient(x, 0, x + 300, H); lg.addColorStop(0, 'rgba(245,197,66,.10)'); lg.addColorStop(1, 'rgba(245,197,66,0)'); g.fillStyle = lg; g.beginPath(); g.moveTo(x - 30, 0); g.lineTo(x + 30, 0); g.lineTo(x + 360, H); g.lineTo(x + 120, H); g.fill(); }
+    for (const d of dots) {
+      const y = ((d.y - t * d.sp) % H + H) % H, a = .25 + .35 * Math.sin(t * 1.3 + d.ph) ** 2, x = d.x + Math.sin(t * .5 + d.ph) * 20;
+      const rg = g.createRadialGradient(x, y, 0, x, y, d.r * 4); rg.addColorStop(0, d.hue > .7 ? `rgba(255,120,170,${a})` : `rgba(255,214,120,${a})`); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.fillRect(x - d.r * 4, y - d.r * 4, d.r * 8, d.r * 8);
+    }
+    g.restore();
+    // 開場、結尾：籌碼和金幣灑下來
+    const rain = (from, len, n) => { const lt = t - from; if (lt < 0 || lt > len) return; for (let i = 0; i < n; i++) { const d = rnd(i * 3 + from), sp = 260 + rnd(i + 50) * 300, y = -120 + (lt - d * 2.2) * sp; if (y < -120 || y > H + 120) continue; const x = rnd(i + 200) * W, rot = lt * (2 + rnd(i) * 3) + i, s = .6 + rnd(i + 9) * .8; const mid = Math.abs(x - W / 2) < 560 && Math.abs(y - H / 2) < 240; g.save(); g.globalAlpha = mid ? .35 : 1; g.translate(x, y); g.rotate(rot); g.scale(s, s * Math.abs(Math.cos(rot * .7)) * .8 + .2); g.beginPath(); g.arc(0, 0, 34, 0, 6.28); g.fillStyle = i % 3 ? '#c3132b' : '#f5c542'; g.fill(); g.lineWidth = 7; g.setLineDash([12, 10]); g.strokeStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(0, 0, 24, 0, 6.28); g.stroke(); g.restore(); } };
+    rain(0, 4.5, 40); rain(58.6, 4.4, 34);
+    // 四周暗角
+    const vg = g.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, W * .7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  };
+
+  // ---- 每一幕：整幕淡入淡出；裡面的元素各自在 data-in 秒出現 ----
+  const seek = t => {
+    drawBg(t);
+    for (const s of scenes) {
+      const lt = t - s.start, vis = lt > -FADE && lt < s.dur;
+      s.el.style.opacity = vis ? Math.min(clamp((lt + FADE) / FADE), clamp((s.dur - lt) / FADE)) : 0;
+      if (!vis) continue;
+      const out = clamp((lt - (s.dur - FADE)) / FADE);
+      for (const e of s.items) {
+        const p = clamp((lt - +e.dataset.in) / .8), fx = e.dataset.fx || 'up';
+        let tr = '';
+        if (fx === 'zoom') tr = `scale(${.6 + .4 * outBack(p)})`;
+        else if (fx === 'pop') tr = `scale(${p ? .5 + .5 * outBack(p) : .5})`;
+        else if (fx === 'rise') tr = `translateY(${(1 - outCubic(p)) * 120}px)`;
+        else tr = `translateY(${(1 - outCubic(p)) * 50}px)`;
+        e.style.opacity = clamp(p * 1.6);
+        e.style.transform = tr + (out ? ` translateY(${-out * 30}px)` : '');
+        const sh = e.querySelector('.shine'); if (sh) sh.style.setProperty('--sx', `${200 - clamp((lt - +e.dataset.in - .6) / 1.4) * 300}%`);
+        if (e.dataset.count) e.textContent = Math.round(+e.dataset.count * outCubic(clamp((lt - +e.dataset.in) / 1.6)));
+        if (fx === 'stack') [...e.children].forEach((c, i) => { const q = outBack(clamp((lt - +e.dataset.in - i * .14) / .5)); c.style.bottom = `${i * 38 + (1 - q) * 300}px`; c.style.opacity = clamp(q * 3); });
+      }
+    }
+  };
+  window.seek = seek; window.DURATION = DURATION;
+  // 直接打開這個檔案：自動播放預覽
+  if (!window.RENDERING) { const t0 = performance.now(); const loop = now => { seek(((now - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+})();
+</script>
+</body>
+</html>

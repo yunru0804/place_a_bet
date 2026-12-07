@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>DS科大賭場 手機使用教學</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+<!--
+  手機使用教學影片（1920×1080）。截圖是測試站的畫面（tools/tutorial_video/*.png），圈選的位置用 CSS px（手機畫面 390×844）。
+  改完執行：python tools/make_welcome_video.py tutorial  → 產生「手機教學影片.mp4」。直接用瀏覽器打開可以預覽。
+-->
+<style>
+  :root { --gold: #f5c542; --gold-hi: #fff1b8; --gold-lo: #a8701a; --ink: #0a0714; --hl: #4dfca0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--ink); font-family: "Noto Sans TC", sans-serif; color: #fff; }
+  #bg { position: absolute; inset: 0; }
+  .scene { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; }
+  .a { will-change: transform, opacity; }
+  h1 { margin: 0; font-weight: 900; font-size: 130px; line-height: 1.15; }
+  h2 { margin: 0; font-weight: 900; font-size: 76px; line-height: 1.2; }
+  .step { display: inline-block; margin-bottom: 18px; padding: 6px 28px; border-radius: 999px; font-size: 34px; font-weight: 900; color: var(--ink); background: var(--gold); }
+  p.sub { margin: 22px 0 0; font-size: 40px; font-weight: 700; color: #e9ddff; line-height: 1.55; }
+  .gold { background: linear-gradient(180deg, var(--gold-hi), var(--gold) 45%, var(--gold-lo)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 rgba(0,0,0,.35)); }
+  b.y { color: var(--gold); }
+  .kicker { font-family: Cinzel, serif; font-size: 40px; letter-spacing: .45em; color: var(--gold); margin-bottom: 24px; }
+  /* 手機：畫面 390×844（跟截圖一樣的 CSS px），圈選直接用截圖時量的座標 */
+  .ph { position: relative; width: 426px; height: 880px; padding: 18px; border-radius: 62px; background: linear-gradient(145deg, #3a3550, #121019); box-shadow: 0 40px 100px rgba(0,0,0,.6), 0 0 0 3px #4d4766; flex: none; }
+  .ph .scr { position: relative; width: 390px; height: 844px; border-radius: 46px; overflow: hidden; background: #0b3d2a; }
+  .ph .scr > img { width: 390px; height: 844px; display: block; }
+  .ph::before { content: ""; position: absolute; left: 50%; top: 28px; width: 116px; height: 32px; margin-left: -58px; border-radius: 18px; background: #0b0a10; z-index: 5; }
+  .sm { transform-origin: top center; }
+  .ring { position: absolute; z-index: 4; border: 6px solid var(--hl); border-radius: 18px; box-shadow: 0 0 0 4px rgba(0,0,0,.35), 0 0 30px var(--hl); pointer-events: none; }
+  .dim { position: absolute; inset: 0; z-index: 3; background: rgba(0,0,0,.45); pointer-events: none; }
+  .tag { position: absolute; z-index: 6; white-space: nowrap; padding: 14px 26px; border-radius: 18px; font-size: 38px; font-weight: 900; color: #052b18; background: var(--hl); box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+  .tag.l::after, .tag.r::after { content: ""; position: absolute; top: 50%; margin-top: -14px; border: 14px solid transparent; }
+  .tag.r::after { left: -26px; border-right-color: var(--hl); }
+  .tag.l::after { right: -26px; border-left-color: var(--hl); }
+  .tag.l { right: calc(100% + 30px); }
+  .split.tagged { padding-left: 560px; gap: 70px; }
+  .tag i { font-style: normal; display: inline-grid; place-items: center; width: 52px; height: 52px; margin-right: 12px; border-radius: 50%; background: #052b18; color: var(--hl); font-size: 32px; }
+  .row { display: flex; align-items: flex-start; gap: 70px; }
+  .split { display: flex; align-items: center; gap: 90px; text-align: left; }
+  .cap { margin-top: 22px; font-size: 38px; font-weight: 900; color: var(--gold-hi); }
+  .tips { list-style: none; margin: 0; padding: 0; text-align: left; }
+  .tips li { margin: 26px 0; font-size: 44px; font-weight: 700; line-height: 1.4; }
+  .tips li span { display: inline-block; width: 70px; }
+  /* iPhone／Android 的示意畫面（不是截圖） */
+  .mock { position: absolute; inset: 0; display: flex; flex-direction: column; background: #f2f2f7; color: #111; font-size: 30px; }
+  .mock .web { flex: 1; background: linear-gradient(180deg, #0f5a3c, #062a1c); display: grid; place-items: center; color: var(--gold); font-weight: 900; font-size: 44px; }
+  .mock .bar { height: 120px; display: flex; align-items: center; justify-content: space-around; background: #f7f7f9; border-top: 1px solid #ccc; font-size: 46px; color: #2f7bf6; padding-bottom: 20px; }
+  .mock .url { position: absolute; left: 24px; right: 24px; bottom: 136px; height: 70px; border-radius: 22px; background: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: grid; place-items: center; font-size: 26px; color: #444; }
+  .share { position: absolute; left: 0; right: 0; bottom: 0; height: 600px; border-radius: 36px 36px 0 0; background: #f2f2f7; box-shadow: 0 -10px 40px rgba(0,0,0,.35); padding: 30px 26px; text-align: left; }
+  .share .apps { display: flex; gap: 22px; margin-bottom: 26px; } .share .apps span { width: 78px; height: 78px; border-radius: 18px; background: #d6d6dc; }
+  .share .item { display: flex; justify-content: space-between; align-items: center; height: 82px; padding: 0 28px; margin-bottom: 2px; background: #fff; font-size: 30px; }
+  .share .item:first-of-type { border-radius: 18px 18px 0 0; } .share .item.last { border-radius: 0 0 18px 18px; }
+  .home { position: absolute; inset: 0; background: linear-gradient(160deg, #6b4bd6, #d65a8a); display: grid; grid-template-columns: repeat(4, 1fr); align-content: start; gap: 40px 0; padding: 120px 20px; }
+  .home div { display: flex; flex-direction: column; align-items: center; font-size: 22px; color: #fff; }
+  .home div span { width: 76px; height: 76px; border-radius: 18px; background: rgba(255,255,255,.35); margin-bottom: 8px; }
+  .home div img { width: 76px; height: 76px; border-radius: 18px; margin-bottom: 8px; box-shadow: 0 0 0 5px var(--hl), 0 0 30px var(--hl); }
+  .amenu { position: absolute; right: 16px; top: 100px; width: 300px; background: #fff; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.4); padding: 10px 0; text-align: left; }
+  .amenu div { padding: 18px 26px; font-size: 28px; }
+  .abar { height: 110px; display: flex; align-items: center; gap: 16px; padding: 30px 20px 0; background: #fff; }
+  .abar .u { flex: 1; height: 62px; border-radius: 31px; background: #eef0f4; display: grid; place-items: center; font-size: 24px; color: #555; }
+  .abar b { font-size: 46px; color: #333; width: 40px; text-align: center; }
+  .final { font-size: 140px; }
+</style>
+</head>
+<body>
+<canvas id="bg" width="1920" height="1080"></canvas>
+
+<!-- 1 標題 -->
+<section class="scene" data-start="0" data-dur="6">
+  <div class="kicker a" data-in="0.2">HOW TO PLAY</div>
+  <h1 class="a" data-in="0.5" data-fx="zoom"><span class="gold">手機遊戲使用教學</span></h1>
+  <p class="sub a" data-in="1.4">跟著做，一分鐘就上手 📱</p>
+</section>
+
+<!-- 2 打開專屬連結 -->
+<section class="scene" data-start="6" data-dur="8">
+  <div class="split tagged">
+    <div class="ph a" data-in="0.1" data-fx="rise"><div class="scr"><img src="splash.png" alt="">
+      <div class="ring a" data-in="1.6" data-fx="ring" data-box="119,600,152,55"></div></div>
+      <div class="tag l a" data-in="1.8" style="top: 580px">點一下進場</div></div>
+    <div style="width: 640px">
+      <div class="step a" data-in="0.3">STEP 1</div>
+      <h2 class="a" data-in="0.4">打開你的專屬連結</h2>
+      <p class="sub a" data-in="1.0">主持人會傳給你一條<b class="y">只屬於你</b>的連結<br>點開就是你的遊戲畫面</p>
+      <p class="sub a" data-in="2.4">⚠️ 連結代表你本人<br><b class="y">不要轉傳</b>給別人</p>
+    </div>
+  </div>
+</section>
+
+<!-- 3 iPhone 加到主畫面 -->
+<section class="scene" data-start="14" data-dur="11">
+  <div class="step a" data-in="0.1">STEP 2</div>
+  <h2 class="a" data-in="0.2">iPhone：加到主畫面，之後一點就開</h2>
+  <div class="row" style="margin-top: 40px; gap: 60px; height: 640px">
+    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock"><div class="web">DS科大賭場</div><div class="url">🔒 <span class="site">你的網址.ngrok.app</span></div><div class="bar"><span>‹</span><span>›</span><span>⬆︎</span><span>📖</span><span>⧉</span></div></div>
+      <div class="ring a" data-in="1.6" data-fx="ring" data-box="155,734,80,90"></div></div></div><div class="cap a" data-in="1.2" style="margin-top: -270px">① 用 Safari 打開，按「分享」</div></div>
+    <div class="a" data-in="3.0" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock"><div class="web">DS科大賭場</div>
+      <div class="share"><div class="apps"><span></span><span></span><span></span><span></span></div><div class="item">拷貝<span>⧉</span></div><div class="item">加入閱讀列表<span>👓</span></div><div class="item">加入書籤<span>📖</span></div><div class="item last">加入主畫面<span>⊞</span></div></div></div>
+      <div class="ring a" data-in="3.8" data-fx="ring" data-box="20,626,350,88"></div></div></div><div class="cap a" data-in="3.4" style="margin-top: -270px">② 往下滑，按「加入主畫面」</div></div>
+    <div class="a" data-in="5.4" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="home"><div><span></span>相機</div><div><span></span>照片</div><div><span></span>LINE</div><div><span></span>地圖</div><div><span></span>音樂</div><div><span></span>天氣</div><div><img src="app_icon.png" alt="">DS科大賭場</div><div><span></span>時鐘</div></div></div></div><div class="cap a" data-in="5.8" style="margin-top: -270px">③ 主畫面出現圖示，點它就進場</div></div>
+  </div>
+  <p class="sub a" data-in="7.0" style="margin-top: 50px">要用 <b class="y">Safari</b> 打開才找得到「加入主畫面」</p>
+</section>
+
+<!-- 4 Android -->
+<section class="scene" data-start="25" data-dur="8">
+  <h2 class="a" data-in="0.2">Android：用 Chrome 加到主畫面</h2>
+  <div class="row" style="margin-top: 40px; gap: 90px; height: 640px">
+    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u site">你的網址.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div></div>
+      <div class="ring a" data-in="1.5" data-fx="ring" data-box="320,26,60,70"></div></div></div><div class="cap a" data-in="1.1" style="margin-top: -270px">① 按右上角「⋮」</div></div>
+    <div class="a" data-in="2.6" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><div class="mock" style="background: #fff"><div class="abar"><div class="u site">你的網址.ngrok.app</div><b>⋮</b></div><div class="web">DS科大賭場</div>
+      <div class="amenu"><div>新增分頁</div><div>書籤</div><div>分享…</div><div>加到主畫面</div><div>電腦版網站</div></div></div>
+      <div class="ring a" data-in="3.3" data-fx="ring" data-box="66,320,310,72"></div></div></div><div class="cap a" data-in="2.9" style="margin-top: -270px">② 按「加到主畫面」</div></div>
+  </div>
+  <p class="sub a" data-in="4.2" style="margin-top: 60px">有些手機寫的是「安裝應用程式」，按它也可以</p>
+</section>
+
+<!-- 5 主畫面介紹 -->
+<section class="scene" data-start="33" data-dur="11">
+  <div class="split tagged">
+    <div class="ph a" data-in="0.1" data-fx="rise"><div class="scr"><img src="home.png" alt="">
+      <div class="ring a" data-in="1.2" data-fx="ring" data-box="16,20,358,157" data-until="3.4"></div>
+      <div class="ring a" data-in="3.4" data-fx="ring" data-box="16,196,358,92" data-until="5.6"></div>
+      <div class="ring a" data-in="5.6" data-fx="ring" data-box="16,300,358,170" data-until="7.8"></div>
+      <div class="ring a" data-in="7.8" data-fx="ring" data-box="2,772,386,68"></div></div>
+      <div class="tag l a" data-in="1.3" data-until="3.4" style="top: 70px"><i>1</i>你的名字和隊伍</div>
+      <div class="tag l a" data-in="3.5" data-until="5.6" style="top: 210px"><i>2</i>你現在有多少籌碼</div>
+      <div class="tag l a" data-in="5.7" data-until="7.8" style="top: 360px"><i>3</i>現在的比賽（開盤後在這裡下注）</div>
+      <div class="tag l a" data-in="7.9" style="top: 770px"><i>4</i>排行榜・娛樂城・商場・戰績</div>
+    </div>
+    <div style="width: 600px; text-align: left">
+      <h2 class="a" data-in="0.2">你的主畫面</h2>
+      <p class="sub a" data-in="0.6">比賽開始時<br>畫面會<b class="y">自動更新</b><br>不用重新整理</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6 下注 -->
+<section class="scene" data-start="44" data-dur="11">
+  <div class="split tagged">
+    <div class="ph a" data-in="0.1" data-fx="rise"><div class="scr"><img src="bet_pick.png" alt="">
+      <div class="ring a" data-in="1.2" data-fx="ring" data-box="35,155,154,197" data-until="3.4"></div>
+      <div class="ring a" data-in="3.4" data-fx="ring" data-box="35,486,320,64" data-until="5.6"></div>
+      <div class="ring a" data-in="5.6" data-fx="ring" data-box="35,617,320,61"></div></div>
+      <div class="tag l a" data-in="1.3" data-until="3.4" style="top: 220px"><i>1</i>選一個人</div>
+      <div class="tag l a" data-in="3.5" data-until="5.6" style="top: 490px"><i>2</i>點籌碼加金額（也可以 ALL IN）</div>
+      <div class="tag l a" data-in="5.7" style="top: 618px"><i>3</i>按「確認下注」</div>
+    </div>
+    <div style="width: 600px; text-align: left">
+      <div class="step a" data-in="0.1">PK 賽</div>
+      <h2 class="a" data-in="0.2">怎麼下注</h2>
+      <p class="sub a" data-in="0.6">開放下注時<br>押你覺得會贏的人</p>
+      <p class="sub a" data-in="7.6">關盤前都可以改</p>
+    </div>
+  </div>
+</section>
+
+<!-- 7 下注完成、被抽中 -->
+<section class="scene" data-start="55" data-dur="9">
+  <div class="row" style="gap: 120px">
+    <div style="display: flex; flex-direction: column; align-items: center">
+      <div class="ph a" data-in="0.2" data-fx="rise" style="transform-origin: top"><div class="scr"><img src="bet_done.png" alt=""><div class="ring a" data-in="1.2" data-fx="ring" data-box="35,471,320,75"></div></div></div>
+      <div class="cap a" data-in="1.4">下注成功，會看到你的注單</div>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: center">
+      <div class="ph a" data-in="2.6" data-fx="rise"><div class="scr"><img src="pk_player.png" alt=""><div class="ring a" data-in="3.4" data-fx="ring" data-box="35,467,320,64"></div></div></div>
+      <div class="cap a" data-in="3.6">被抽中上場：只能押自己<br>開始後畫面會自動變成遊戲</div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 團體賽、全員賽：先開權限 -->
+<section class="scene" data-start="64" data-dur="10">
+  <h2 class="a" data-in="0.2">比賽前，先按這個按鈕</h2>
+  <p class="sub a" data-in="0.5" style="margin-top: 10px">跳出視窗時選「<b class="y">允許</b>」，手機才能感應動作、錄到聲音</p>
+  <div class="row" style="margin-top: 30px; gap: 70px; height: 650px">
+    <div class="a" data-in="1.0" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="team_jump.png" alt=""><div class="ring a" data-in="1.8" data-fx="ring" data-box="50,583,290,110"></div></div></div><div class="cap a" data-in="1.4" style="margin-top: -280px">🤸 跳繩：開啟體感</div></div>
+    <div class="a" data-in="2.2" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="team_shake.png" alt=""><div class="ring a" data-in="3.0" data-fx="ring" data-box="50,548,290,143"></div></div></div><div class="cap a" data-in="2.6" style="margin-top: -280px">🍾 開香檳：開啟搖晃</div></div>
+    <div class="a" data-in="3.4" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="voice_mic.png" alt=""><div class="ring a" data-in="4.2" data-fx="ring" data-box="50,600,290,74"></div></div></div><div class="cap a" data-in="3.8" style="margin-top: -280px">🎙 聲音模仿：開啟麥克風</div></div>
+  </div>
+</section>
+
+<!-- 9 下方選單 -->
+<section class="scene" data-start="74" data-dur="10">
+  <h2 class="a" data-in="0.2">下方選單還有這些</h2>
+  <div class="row" style="margin-top: 30px; gap: 70px; height: 700px">
+    <div class="a" data-in="0.8" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="board.png" alt=""></div></div><div class="cap a" data-in="1.2" style="margin-top: -280px">🏆 排行榜<br><small style="font-size: 30px; color: #ddd3f5">看大家現在的名次</small></div></div>
+    <div class="a" data-in="2.0" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="casino.png" alt=""></div></div><div class="cap a" data-in="2.4" style="margin-top: -280px">🎰 娛樂城<br><small style="font-size: 30px; color: #ddd3f5">拉霸、骰寶、猜大小，賺籌碼</small></div></div>
+    <div class="a" data-in="3.2" data-fx="rise"><div class="ph sm" style="transform: scale(.66)"><div class="scr"><img src="shop_shelf.png" alt=""></div></div><div class="cap a" data-in="3.6" style="margin-top: -280px">🛒 商場<br><small style="font-size: 30px; color: #ddd3f5">買抽獎券、打聽禮物線索</small></div></div>
+  </div>
+</section>
+
+<!-- 10 戰績＋小提醒 -->
+<section class="scene" data-start="84" data-dur="9">
+  <div class="split" style="gap: 110px">
+    <div style="display: flex; flex-direction: column; align-items: center">
+      <div class="ph a" data-in="0.2" data-fx="rise"><div class="scr"><img src="history.png" alt=""></div></div>
+      <div class="cap a" data-in="0.8">📊 戰績：每一筆輸贏都在這</div>
+    </div>
+    <div>
+      <h2 class="a" data-in="0.4">小提醒</h2>
+      <ul class="tips">
+        <li class="a" data-in="1.2"><span>📺</span>比賽畫面看<b class="y">大螢幕</b></li>
+        <li class="a" data-in="2.0"><span>🔄</span>畫面會自動更新，<b class="y">不用重新整理</b></li>
+        <li class="a" data-in="2.8"><span>🔊</span>右下角的喇叭可以開關音效</li>
+        <li class="a" data-in="3.6"><span>🔋</span>記得手機要有電</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 11 結尾 -->
+<section class="scene" data-start="93" data-dur="5">
+  <p class="sub a" data-in="0.2" style="margin: 0 0 30px; font-size: 54px">準備好了嗎？</p>
+  <h1 class="a" data-in="0.7" data-fx="zoom"><span class="gold final">拿出手機，開始玩吧！</span></h1>
+</section>
+
+<script>
+if (window.SITE_HOST) addEventListener("DOMContentLoaded", () => document.querySelectorAll(".site").forEach(e => e.textContent = window.SITE_HOST));
+(() => {
+  const DURATION = 98, FADE = .55;
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const outCubic = p => 1 - Math.pow(1 - p, 3), outBack = p => 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);
+  const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  // 圈選框：data-box = x,y,寬,高（手機畫面的 CSS px）
+  document.querySelectorAll('.ring').forEach(r => { const [x, y, w, h] = r.dataset.box.split(',').map(Number); Object.assign(r.style, {left: x - 8 + 'px', top: y - 8 + 'px', width: w + 16 + 'px', height: h + 16 + 'px'}); });
+  const scenes = [...document.querySelectorAll('.scene')].map(el => ({el, start: +el.dataset.start, dur: +el.dataset.dur, items: [...el.querySelectorAll('.a')]}));
+
+  const cv = document.getElementById('bg'), g = cv.getContext('2d'), W = 1920, H = 1080;
+  const dots = [...Array(60)].map((_, i) => ({x: rnd(i) * W, y: rnd(i + 99) * H, r: 2 + rnd(i + 7) * 6, sp: 8 + rnd(i + 3) * 20, ph: rnd(i + 5) * 6.28, hue: rnd(i + 11)}));
+  const drawBg = t => {
+    const gr = g.createRadialGradient(W * (.5 + .1 * Math.sin(t * .12)), H * .45, 80, W / 2, H / 2, W * .75);
+    gr.addColorStop(0, '#2e1b52'); gr.addColorStop(.5, '#170c2b'); gr.addColorStop(1, '#06030c');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (const d of dots) {
+      const y = ((d.y - t * d.sp) % H + H) % H, a = .2 + .3 * Math.sin(t * 1.3 + d.ph) ** 2, x = d.x + Math.sin(t * .5 + d.ph) * 20;
+      const rg = g.createRadialGradient(x, y, 0, x, y, d.r * 4); rg.addColorStop(0, d.hue > .7 ? `rgba(255,120,170,${a})` : `rgba(255,214,120,${a})`); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.fillRect(x - d.r * 4, y - d.r * 4, d.r * 8, d.r * 8);
+    }
+    g.restore();
+    const vg = g.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, W * .7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  };
+
+  const seek = t => {
+    drawBg(t);
+    for (const s of scenes) {
+      const lt = t - s.start, vis = lt > -FADE && lt < s.dur;
+      s.el.style.opacity = vis ? Math.min(clamp((lt + FADE) / FADE), clamp((s.dur - lt) / FADE)) : 0;
+      if (!vis) continue;
+      for (const e of s.items) {
+        const tin = +e.dataset.in, p = clamp((lt - tin) / .7), fx = e.dataset.fx || 'up';
+        const until = e.dataset.until ? clamp((+e.dataset.until - lt) / .3) : 1;      // 有 data-until 的提示：時間到就收掉，換下一個
+        let tr = '', op = clamp(p * 1.6) * until;
+        if (fx === 'zoom') tr = `scale(${.6 + .4 * outBack(p)})`;
+        else if (fx === 'rise') tr = `translateY(${(1 - outCubic(p)) * 120}px)`;
+        else if (fx === 'ring') tr = `scale(${p < 1 ? 1.25 - .25 * outCubic(p) : 1 + .035 * Math.sin((lt - tin) * 6)})`;
+        else tr = `translateY(${(1 - outCubic(p)) * 40}px)`;
+        e.style.opacity = op;
+        // 縮小的手機（.sm）本身要保留縮放
+        const keep = e.classList.contains('ph') && e.classList.contains('sm') ? ' scale(.66)' : '';
+        e.style.transform = tr + keep;
+      }
+    }
+  };
+  window.seek = seek; window.DURATION = DURATION;
+  if (!window.RENDERING) { const t0 = performance.now(); const loop = now => { seek(((now - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+})();
+</script>
+</body>
+</html>

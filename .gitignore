@@ -32,3 +32,9 @@ picture/
 
 # 新角色的原始動畫格（約 180 MB）；轉好的 static/chars/ 才上傳
 static/DS_party/
+
+# 進場影片：產生出來的影片和預覽圖（用 tools/make_welcome_video.py 重新產生）
+進場影片.mp4
+tools/welcome_video/preview_*.png
+tools/tutorial_video/preview_*.png
+手機教學影片.mp4
