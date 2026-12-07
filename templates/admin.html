@@ -80,8 +80,6 @@
       {% endif %}
     {% endif %}
 
-    {% if round.game not in NOBET_GAMES and round.status != 'voting' %}<div id="live">{% include "_live.html" %}</div>{% endif %}
-
     <div class="actions">
       {% if round.status == 'voting' %}
         {% if drawn %}
@@ -112,8 +110,19 @@
           <button type="submit">重新開盤</button>
         </form>
       {% elif round.status == 'locked' %}
-        <form method="post" action="/admin/rounds/{{ round.id }}/start"
-              onsubmit="return confirm('{{ '確定開始？輪盤會從在線的玩家抽出題者，結束後依名次自動發點數。' if round.game in SOLO_GAMES else ('確定開始？倒數 3 秒後開賽，勝隊每人自動 +' ~ team_prize ~ ' 點。' if round.team_a else '確定開始？倒數 3 秒後開賽，結束後自動結算。') }}')">
+        <form method="post" action="/admin/rounds/{{ round.id }}/start"{% if round.game in SOLO_GAMES %} class="pick-q"{% endif %}
+              onsubmit="return confirm({{ 'this.pick && this.pick.value ? \'確定開始？輪盤會停在「\' + this.pick.selectedOptions[0].text + \'」出題，結束後依名次自動發點數。\' : ' if round.game in SOLO_GAMES }}'{{ '確定開始？輪盤會從在線的玩家抽出題者，結束後依名次自動發點數。' if round.game in SOLO_GAMES else ('確定開始？倒數 3 秒後開賽，勝隊每人自動 +' ~ team_prize ~ ' 點。' if round.team_a else '確定開始？倒數 3 秒後開賽，結束後自動結算。') }}')">
+          {% if round.game in SOLO_GAMES %}
+          <label>🎯 出題者
+            <select name="pick" aria-label="出題者">
+              <option value="">🎡 用輪盤抽</option>
+              {% for t, label in TEAMS.items() %}
+                <optgroup label="{{ label }}">{% for u in board if u.team == t %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</optgroup>
+              {% endfor %}
+              {% for u in board if not u.team %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+            </select>
+          </label>
+          {% endif %}
           <button type="submit" class="primary">開始</button>
         </form>
         {% if round.game not in NOBET_GAMES %}
@@ -151,6 +160,9 @@
         <button type="submit" class="danger">作廢</button>
       </form>
     </div>
+
+    {# 下注明細放在按鈕下面：人多時不用捲動就按得到開始／關盤 #}
+    {% if round.game not in NOBET_GAMES and round.status != 'voting' %}<div id="live">{% include "_live.html" %}</div>{% endif %}
   {% endif %}
 </section>
 
