@@ -116,7 +116,7 @@ def check_feats(feats) -> list | None:
 class VoiceGame(SoloGame):
     key = "voice"
     title = "🎙 聲音模仿大賽"
-    description = "輪盤抽一人出題，所有人（含出題者）模仿那段聲音，越像名次越前：第 1 名 +1500，每名少 100。"
+    description = "輪盤抽一人出題（主持人也可以指定），所有人（含出題者）模仿那段聲音，越像名次越前：第 1 名 +1500，每名少 100。"
     order = 10
     CLIP_SEC = 5
     SETTING = {"attr": "CLIP_SEC", "label": "錄音長度（秒）", "fmt": "錄 {} 秒", "default": 5, "min": 3, "max": 10}
@@ -139,6 +139,7 @@ class VoiceGame(SoloGame):
         self.pick = 0
         self.spins = 0
         self.questioner: int | None = None
+        self.fixed: int | None = None             # 主持人指定的出題者：第一次輪盤一定停在他（沒出題才改用抽的）
         self.prompt: dict | None = None
         self.expected: list[int] = []
         self.imits: dict[int, dict] = {}          # uid -> {clip, score}（pending = 計算中）
@@ -257,9 +258,12 @@ class VoiceGame(SoloGame):
             pool = [u for u in self.online() if u not in tried] or [u for u in self.sides if u not in tried]
             if not pool:
                 break
+            if self.fixed is not None and self.fixed not in tried and self.fixed not in pool:
+                pool.append(self.fixed)              # 指定的人沒開頁面也照樣放上輪盤
             self.wheel = pool[:]
             random.shuffle(self.wheel)
-            self.pick = random.randrange(len(self.wheel))
+            want = self.fixed if self.fixed is not None and self.fixed not in tried else None
+            self.pick = self.wheel.index(want) if want is not None else random.randrange(len(self.wheel))
             self.questioner = self.wheel[self.pick]
             tried.add(self.questioner)
             self.spins += 1
@@ -504,11 +508,12 @@ class VoiceGame(SoloGame):
       `<span style="transform: rotate(${i * seg + seg / 2 - 90}deg)"><b>${esc(name)}</b></span>`).join('');
     const target = 360 * 6 - (s.pick * seg + seg / 2);
     const left = Math.max(0, at(st.ends_in) - performance.now());
-    if (left < 400) { wh.style.transform = `rotate(${target}deg)`; return; }
-    wh.style.transform = 'rotate(0deg)';
-    void wh.offsetWidth;
-    wh.style.transition = `transform ${left}ms cubic-bezier(.15, .65, .12, 1)`;
     wh.style.transform = `rotate(${target}deg)`;
+    if (left < 400) return;
+    // 用 animate() 而不是 CSS transition：大螢幕畫輪盤的當下，外框可能還是 display:none（data-phase 晚一步才變 roulette），
+    // transition 在看不見的元素上不會播，會直接跳到結果
+    wh.animate([{transform: 'rotate(0deg)'}, {transform: `rotate(${target}deg)`}],
+               {duration: left, easing: 'cubic-bezier(.15, .65, .12, 1)'});
     let last = -1;
     const clicker = setInterval(() => {   // 指針滴答聲
       const m = getComputedStyle(wh).transform;

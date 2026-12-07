@@ -717,7 +717,8 @@ def admin_open_pk(request: Request, round_id: int):
 
 
 @app.post("/admin/rounds/{round_id}/start")
-async def admin_start_pk(request: Request, round_id: int):
+async def admin_start_pk(request: Request, round_id: int, pick: str = Form("")):
+    """pick：全員賽主持人指定的出題者（空白 = 用輪盤抽）。"""
     _require_admin(request)
     if hub.game is not None:
         return redirect("/admin", "已經有一場 PK 在進行中。", error=True)
@@ -725,7 +726,7 @@ async def admin_start_pk(request: Request, round_id: int):
         rnd = await asyncio.to_thread(db.start_pk, round_id)
     except db.BetError as e:
         return redirect("/admin", str(e), error=True)
-    await hub.start(rnd)
+    await hub.start(rnd, int(pick) if pick.isdigit() else None)
     return redirect("/admin", "已開始！")
 
 

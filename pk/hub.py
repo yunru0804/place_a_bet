@@ -52,8 +52,11 @@ class Hub:
                 g.count_act(user_id)
             g.handle(g.sides[user_id], data)
 
-    async def start(self, rnd) -> None:
+    async def start(self, rnd, pick: int | None = None) -> None:
+        """pick：主持人指定的玩家（全員賽的出題者），沒指定 = None。"""
         self.game = GAMES[rnd["game"]](rnd, self)
+        if pick is not None and hasattr(self.game, "fixed"):
+            self.game.fixed = pick if pick in self.game.sides else None
         self._task = asyncio.create_task(self._run(self.game))
 
     async def _run(self, game: BaseGame) -> None:

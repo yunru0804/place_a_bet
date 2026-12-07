@@ -3,6 +3,9 @@
   <div class="draw-wheel"><div class="vo-pointer">▼</div><div class="vo-wheel idle" id="dwheel"></div></div>
   <div class="draw-side">
     <h2 id="dtitle">誰要上場 PK？</h2>
+    {# 選手公布後，在兩人中間上方秀出這場比什麼，讓觀眾知道規則 #}
+    {% set gi = GAME_INFO.get(round.game) %}
+    {% if gi %}<div class="draw-game" id="dgame" hidden><b>{{ gi[0] }}</b><p>{{ gi[1] }}</p></div>{% endif %}
     <div class="draw-slots">
       <div class="draw-slot" id="slot0"><b class="draw-q">?</b></div>
       <div class="draw-vs">VS</div>
@@ -72,6 +75,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const a = find(s.a), b = find(s.b);
     if (!a || !b) return;
     slot(0); slot(1);
+    $('draw').classList.remove('done');
+    if ($('dgame')) $('dgame').hidden = true;
     $('draw').classList.toggle('picked', s.fixed === 2);              // 兩位都是指定的：收起輪盤，選手放中間
     if (s.fixed && s.age < 4) {
       $('dtitle').textContent = s.fixed === 2 ? '下一場 PK…' : '第一位是…';
@@ -90,6 +95,8 @@ document.addEventListener('DOMContentLoaded', () => {
     } else wheel.classList.remove('idle');
     slot(0, a); slot(1, b);
     $('dtitle').textContent = 'PK 對決！';
+    $('draw').classList.add('done');
+    if ($('dgame')) $('dgame').hidden = false;
     sfx.play('jackpot'); fx.celebrate('big');
   };
   paint(all);
