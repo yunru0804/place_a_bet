@@ -298,9 +298,10 @@ def player_state(token: str):
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
         mall = shop.entry(conn, user["id"])
+        mine = bool(rnd and db.my_side(conn, rnd, user["id"]))
     return JSONResponse({"shop": mall["key"], "my_pick": mall["turn"],
                          "round": rnd["id"] if rnd else None,
-                         "status": rnd["status"] if rnd else None,
+                         "status": rnd["status"] if rnd else None, "mine": mine,
                          "epoch": epoch, "adj": adj, "team": user["team"]})
 
 
@@ -393,7 +394,8 @@ def shop_state(token: str):
         user = _player(conn, token)
         rnd = db.active_round(conn)
         return JSONResponse({"v": shop.version(conn, user["id"]), "turn": shop.entry(conn, user["id"])["turn"], "balance": user["balance"],
-                             "round": rnd["status"] if rnd else None})
+                             "round": rnd["status"] if rnd else None, "round_id": rnd["id"] if rnd else None,
+                             "mine": bool(rnd and db.my_side(conn, rnd, user["id"]))})
 
 
 def _shop_action(token: str, fn, *args, query: str = ""):

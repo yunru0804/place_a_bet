@@ -406,8 +406,11 @@
     if (t && document.querySelector(`[data-panel="${t}"]`)) showTab(t);
   }
 
-  // ---------- 主持人開盤時提醒（不自動跳頁，免得打斷正在玩的人）----------
+  // ---------- 開放下注、輪到自己上場時：提醒後自動帶回主畫面（正在轉的那一把先轉完）----------
   const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  // 開放下注：大家都回去押；比賽開始：只有要上場的人回去，其他人可以繼續玩
+  const mustGo = s => s.status === 'open' || (s.status === 'playing' && s.mine);
+  let seen, leaving = false;
   const check = async () => {
     try {
       const r = await fetch(`/p/${TOKEN}/state`, {cache: 'no-store'});
@@ -417,10 +420,18 @@
       if (s.my_pick) { location.href = `/p/${TOKEN}/shop`; return; }     // 抽到我選禮物了
       box.hidden = !ALERT[s.status];
       if (ALERT[s.status]) box.querySelector('span').textContent = ALERT[s.status];
+      const now = `${s.round}|${s.status}`;
+      if (seen === undefined) seen = now;
+      if (now !== seen && mustGo(s)) leaving = true;
+      if (leaving && !busy) {
+        box.querySelector('span').textContent = ALERT[s.status] + ' 回到主畫面…';
+        setTimeout(() => location.href = `/p/${TOKEN}`, 1200);
+        leaving = false; seen = now;
+      }
     } catch (e) {}
   };
   check();
-  setInterval(check, 3000);
+  setInterval(check, 1500);
 })();
 </script>
 {% endblock %}

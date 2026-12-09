@@ -223,8 +223,10 @@
       if (n !== lastCount) { lastCount = n; buzz(0, 'beep'); }
       count.textContent = n;
     } else count.hidden = true;
+    const left = Math.max(0, (at(st.ends_in) - now) / 1000);
     timer.textContent = st.ends_in !== null && st.phase !== 'countdown'
-      ? Math.max(0, (at(st.ends_in) - now) / 1000).toFixed(1) : '';
+      ? (left >= 60 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : left.toFixed(1)) : '';
+    timer.classList.toggle('hurry', st.phase === 'play' && st.ends_in !== null && left <= 10);
     if (!BIG && G[GAME] && G[GAME].tick) G[GAME].tick(now);
     requestAnimationFrame(tick);
   };
@@ -235,6 +237,7 @@
       window.pkLive = true;              // 告訴頁面輪詢：比賽中不要重新整理
       document.querySelectorAll('dialog[open]').forEach(d => d.close());   // 開著戰績時比賽開始：關掉，才按得到按鈕
       document.body.classList.add('pk-on');  // 比賽中隱藏其他區塊，擂台佔滿畫面
+      if (side) document.body.classList.add('pk-player');   // 上場的人才藏下方選單；觀眾留著，可以去娛樂城
       window.scrollTo(0, 0);
       document.querySelectorAll('.badge.locked').forEach(b => { b.className = 'badge playing'; b.textContent = '⚡ 比賽中'; });
     }

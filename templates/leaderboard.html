@@ -21,5 +21,22 @@
       if (r.ok && !r.redirected) document.getElementById('board').innerHTML = await r.text();
     } catch (e) {}
   }, 5000);
+  {% if back %}
+  // 玩家看排行榜時：開放下注、輪到自己上場就帶回主畫面
+  (() => {
+    let seen;
+    const check = async () => {
+      try {
+        const r = await fetch({{ (back ~ '/state')|tojson }}, {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+        if (!r.ok) return;
+        const s = await r.json(), now = `${s.round}|${s.status}`;
+        if (seen === undefined) seen = now;
+        if (s.my_pick || (now !== seen && (s.status === 'open' || (s.status === 'playing' && s.mine)))) location.href = {{ back|tojson }};
+      } catch (e) {}
+    };
+    check();
+    setInterval(check, 1500);
+  })();
+  {% endif %}
 </script>
 {% endblock %}

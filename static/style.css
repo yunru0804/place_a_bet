@@ -843,8 +843,8 @@ body.screen .sfx-toggle { opacity: .5; }
   background: var(--red); border: 2px solid #04231a; }
 body.has-tabbar .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 body.has-tabbar .sfx-toggle { bottom: calc(86px + env(safe-area-inset-bottom)); }
-body.pk-on .tabbar { display: none; }
-body.pk-on.has-tabbar .wrap { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+body.pk-on.pk-player .tabbar { display: none; }
+body.pk-on.pk-player.has-tabbar .wrap { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 .history-dlg { width: min(92vw, 440px); max-height: 80dvh; padding: 22px 18px; overflow: hidden; color: var(--text);
   background: linear-gradient(180deg, #0e6b47, #063322); border: 3px solid var(--gold); border-radius: 24px; }
 .history-dlg::backdrop { background: rgba(0,0,0,.7); }
@@ -1622,3 +1622,43 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: .95rem; c
 }
 .team-chip input:disabled + span { opacity: .25; cursor: not-allowed; filter: grayscale(.6); }
 .team-chip input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* 第一次進來的小教學 */
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tour-hole {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .62), 0 0 0 3px rgba(255, 255, 255, .9), 0 0 18px rgba(255, 255, 255, .5);
+  transition: left .25s, top .25s, width .25s, height .25s;
+}
+.tour-tip {
+  position: fixed; padding: 12px 14px 10px; border-radius: 12px;
+  background: #3a3f44; color: #f3f4f5; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  font-size: .95rem; line-height: 1.55; transition: top .25s, left .25s;
+}
+.tour-tip::before {
+  content: ''; position: absolute; left: var(--arrow, 50%); translate: -50% 0;
+  border: 9px solid transparent;
+}
+.tour-tip[data-side="below"]::before { top: -18px; border-bottom-color: #3a3f44; }
+.tour-tip[data-side="above"]::before { bottom: -18px; border-top-color: #3a3f44; }
+.tour-tip p { margin: 0 0 10px; }
+.tour-foot { display: flex; align-items: center; gap: 8px; }
+.tour-step { margin-right: auto; font-size: .8rem; color: #a9b0b6; }
+.tour-foot button { border: none; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: .85rem; font-weight: 800; cursor: pointer; }
+.tour-skip { background: none; color: #c3c8cc; }
+.tour-next { background: #f3f4f5; color: #2a2e32; }
+.tour.pop .tour-tip { animation: tour-pop .25s ease-out; }
+@keyframes tour-pop { from { opacity: 0; transform: translateY(6px); } }
+.tour-help {
+  position: fixed; right: 62px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30;
+  width: 42px; height: 42px; border-radius: 50%; padding: 0; font-size: 1.05rem; line-height: 1;
+  background: rgba(3,26,17,.85); border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,.4);
+}
+body.has-tabbar .tour-help { bottom: calc(86px + env(safe-area-inset-bottom)); }
+body.pk-on .tour-help { display: none; }
+@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-tip { transition: none; } .tour.pop .tour-tip { animation: none; } }
+
+/* 倒數最後 10 秒：計時器變紅、跳動 */
+.arena-timer.hurry { color: #ff6b6b; animation: timer-hurry .5s ease-in-out infinite alternate; }
+@keyframes timer-hurry { to { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .arena-timer.hurry { animation: none; } }

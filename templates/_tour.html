@@ -1,0 +1,96 @@
+{# 第一次進來的小教學：一格一格框出畫面上的東西，灰色小框說明。
+   看完（或按略過）就記在這支手機上，不會再跳；右下角「❓」可以再看一次。 #}
+<button type="button" class="tour-help" id="tour-help" aria-label="使用教學">❓</button>
+<div class="tour" id="tour" hidden>
+  <div class="tour-hole" id="tour-hole"></div>
+  <div class="tour-tip" id="tour-tip" role="dialog" aria-live="polite">
+    <p id="tour-text"></p>
+    <div class="tour-foot">
+      <span class="tour-step" id="tour-step"></span>
+      <button type="button" class="tour-skip" id="tour-skip">略過</button>
+      <button type="button" class="tour-next" id="tour-next">下一步</button>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    ['.marquee', '👋 這是你的名字和隊伍。點名字可以再看一次歡迎畫面'],
+    ['.bank', '💰 你的籌碼。下注、玩遊戲贏來的都會加在這裡，籌碼越多排名越前面'],
+    ['main .table-card, .table-card', '🎯 現在的比賽。主持人開盤後在這裡下注、上場玩遊戲，畫面會自己更新，不用重新整理'],
+    ['.tabbar a[href$="/leaderboard"]', '🏆 排行榜：看大家的籌碼排名'],
+    ['.tabbar a[href$="/casino"]', '🎰 娛樂城：拉霸、骰寶、猜大小，沒比賽的時候可以來試手氣'],
+    ['.tabbar a[href$="/shop"]', '🛒 商場：用籌碼買禮物線索、抽獎券。抽獎券越多，越早挑禮物'],
+    ['#history-open', '📊 戰績：每一場的輸贏都記在這裡'],
+    ['#sfx-toggle', '🔊 音效開關。開放下注或輪到你上場時，會自動帶你回這個畫面'],
+  ];
+  const KEY = 'tour-done', POS = 'tour-at';
+  const get = (s, k) => { try { return window[s].getItem(k); } catch (e) { return null; } };
+  const set = (s, k, v) => { try { window[s].setItem(k, v); } catch (e) {} };
+  const $ = id => document.getElementById(id);
+  const tour = $('tour'), hole = $('tour-hole'), tip = $('tour-tip');
+  let steps = [], at = 0, target = null;
+
+  const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+  const place = () => {
+    if (!target) return;
+    const r = target.getBoundingClientRect(), pad = 6;
+    Object.assign(hole.style, {left: r.left - pad + 'px', top: r.top - pad + 'px',
+                               width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px'});
+    const vw = innerWidth, vh = innerHeight, tw = Math.min(300, vw - 32);
+    tip.style.width = tw + 'px';
+    const th = tip.offsetHeight;
+    const below = r.bottom + pad + 14 + th < vh - 8;
+    tip.style.top = (below ? r.bottom + pad + 14 : Math.max(8, r.top - pad - 14 - th)) + 'px';
+    const left = Math.min(Math.max(16, r.left + r.width / 2 - tw / 2), vw - tw - 16);
+    tip.style.left = left + 'px';
+    tip.dataset.side = below ? 'below' : 'above';
+    tip.style.setProperty('--arrow', Math.min(Math.max(18, r.left + r.width / 2 - left), tw - 18) + 'px');
+  };
+  const show = i => {
+    at = i; set('sessionStorage', POS, String(i));
+    const [sel, text] = steps[i];
+    target = document.querySelector(sel);
+    $('tour-text').textContent = text;
+    $('tour-step').textContent = `${i + 1} / ${steps.length}`;
+    $('tour-next').textContent = i === steps.length - 1 ? '開始玩！' : '下一步';
+    const r = target.getBoundingClientRect();
+    if (r.top < 60 || r.bottom > innerHeight - 140) target.scrollIntoView({block: 'center', behavior: 'instant'});
+    tour.classList.remove('pop'); void tour.offsetWidth; tour.classList.add('pop');
+    place();
+    window.sfx?.play?.('chip');
+  };
+  const end = () => {
+    tour.hidden = true; target = null;
+    document.body.classList.remove('tour-open');
+    set('localStorage', KEY, '1');
+    try { sessionStorage.removeItem(POS); } catch (e) {}
+  };
+  const start = (from = 0) => {
+    if (document.body.classList.contains('pk-on') || window.pkLive) return;    // 比賽進行中不打擾
+    steps = STEPS.filter(([sel]) => visible(document.querySelector(sel)));
+    if (!steps.length) return;
+    tour.hidden = false;
+    document.body.classList.add('tour-open');
+    show(Math.min(from, steps.length - 1));
+  };
+  $('tour-next').addEventListener('click', e => { e.stopPropagation(); at + 1 < steps.length ? show(at + 1) : end(); });
+  $('tour-skip').addEventListener('click', e => { e.stopPropagation(); end(); });
+  tour.addEventListener('click', () => at + 1 < steps.length ? show(at + 1) : end());   // 點哪裡都是下一步
+  $('tour-help').addEventListener('click', () => start(0));
+  addEventListener('resize', place);
+  addEventListener('scroll', place, {passive: true});
+
+  // 第一次：等歡迎畫面關掉再開始；頁面自動重新整理時，從剛剛那一步接著
+  const auto = () => {
+    if (get('localStorage', KEY) === '1') return;
+    const go = () => setTimeout(() => start(+get('sessionStorage', POS) || 0), 300);
+    const splash = $('splash');
+    if (splash && !splash.hidden && document.body.classList.contains('splash-open')) {
+      const mo = new MutationObserver(() => { if (!document.body.classList.contains('splash-open')) { mo.disconnect(); go(); } });
+      mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
+    } else go();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', auto); else auto();
+})();
+</script>
