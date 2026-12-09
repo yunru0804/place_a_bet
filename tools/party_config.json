@@ -1,11 +1,5 @@
 {
-  "Bobo": {"replace": {"jump_rope_6": "jump_rope_2", "jump_rope_7": "jump_rope_8", "champagne_2": "champagne_4"},
-           "clean": ["win_front_2", "win_front_5", "win_front_7"]},
-  "Evelyn": {"ref": {"win": 2}},
-  "Muire": {"replace": {"champagne_2": "champagne_5", "champagne_3": "champagne_1", "champagne_4": "champagne_6"}},
-  "Patty": {"replace": {"jump_rope_1": "idle_1", "jump_rope_2": "win_3", "jump_rope_3": "win_4", "jump_rope_4": "win_4",
-                        "jump_rope_5": "win_4", "jump_rope_6": "win_3", "jump_rope_7": "idle_1", "jump_rope_8": "idle_1"}},
-  "Peggy": {"replace": {"champagne_2": "champagne_3"}, "clean": ["win_front_2", "win_front_5", "win_front_7"]},
-  "YaChu": {"scale": {"champagne": 0.93}},
-  "Zoe": {"replace": {"tap_front_8": "tap_front_6"}}
+  "Bobo": {"clean": ["win_front_2", "win_front_5", "win_front_7"]},
+  "Peggy": {"clean": ["win_front_2", "win_front_5", "win_front_7"]},
+  "YaChu": {"scale": {"champagne": 0.93}}
 }

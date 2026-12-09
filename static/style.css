@@ -1597,3 +1597,28 @@ body.screen:has(#scr-bg) .scr-top { background: rgba(20, 6, 14, .72); margin: -2
 
 /* 後台：下注明細在按鈕下面 */
 .actions + #live { margin-top: 16px; }
+
+/* 建立 PK 盤：直接抽籤的勾選框；開始按鈕旁的說明 */
+label.check { display: flex; align-items: center; gap: 8px; font-size: .95rem; cursor: pointer; }
+.card label.check input { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--gold); }
+.actions .start-hint { flex-basis: 100%; margin: 0; order: 99; }
+
+/* 團體賽選隊：顏色按鈕 */
+.team-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
+.team-sides .team-pick { margin-bottom: 0; }
+.team-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.team-chip { position: relative; cursor: pointer; }
+.team-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.card .team-chip input { width: 0; height: 0; padding: 0; margin: 0; }
+.team-chip span {
+  display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 6px 4px;
+  border: 2px solid var(--team); border-radius: 10px; font-size: .9rem; font-weight: 800; color: var(--team);
+  background: rgba(0,0,0,.25); transition: transform .12s, background .12s, opacity .12s;
+}
+.team-chip small { font-size: .7rem; font-weight: 600; opacity: .8; }
+.team-chip input:checked + span {
+  background: linear-gradient(160deg, var(--team-hi), var(--team) 55%, var(--team-lo)); color: var(--team-ink);
+  box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 0 10px var(--team);
+}
+.team-chip input:disabled + span { opacity: .25; cursor: not-allowed; filter: grayscale(.6); }
+.team-chip input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }

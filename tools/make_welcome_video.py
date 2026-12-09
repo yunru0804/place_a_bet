@@ -2,7 +2,8 @@
 - 進場影片：tools/welcome_video/welcome.html → 專案資料夾的「進場影片.mp4」
 - 手機教學：tools/tutorial_video/tutorial.html → 「手機教學影片.mp4」（第一個參數寫 tutorial）
 
-需要：Playwright（pip install playwright；用電腦上的 Google Chrome）和 ffmpeg（brew install ffmpeg）。
+需要：Playwright（pip install playwright；用電腦上的 Google Chrome）、numpy 和 ffmpeg（brew install ffmpeg）。
+背景音樂由 tools/make_music.py 合成，影片產生完會自動合進去。
 用法：python tools/make_welcome_video.py                 → 產生進場影片
       python tools/make_welcome_video.py tutorial        → 產生手機教學影片
       python tools/make_welcome_video.py [tutorial] 3 15 → 只截那幾秒的畫面（預覽用，存成 preview_<秒>.png）
@@ -64,6 +65,9 @@ async def main(stills):
         ff.wait()
         await b.close()
         print("完成：", os.path.abspath(OUT))
+        sys.path.insert(0, HERE)
+        import make_music                                  # 加上背景音樂（tools/make_music.py）
+        make_music.make(KIND)
 
 
 asyncio.run(main(args))
