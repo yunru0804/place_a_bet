@@ -29,7 +29,8 @@
           </select>
         </label>
         <p class="muted small" id="game-desc"></p>
-        <p class="muted small">建立後再選兩位選手：按「抽籤」用大螢幕的輪盤抽，或自己指定誰跟誰 PK。選好再開放下注。</p>
+        <label class="check"><input type="checkbox" name="draw" value="1" checked> 建立後直接抽籤（大螢幕馬上轉輪盤）</label>
+        <p class="muted small">不勾的話，建立後可以自己指定誰跟誰 PK。抽完也還能換人。</p>
       </div>
       <div id="team-fields" hidden>
         <label class="field">團體賽遊戲
@@ -38,13 +39,16 @@
           </select>
         </label>
         <p class="muted small" id="team-game-desc">{% if TEAM_GAMES %}{{ TEAM_GAMES.values()|list|first|last }}{% endif %}</p>
-        <div class="two">
-          <label class="field">A 隊
-            <select name="team_a">{% for key, label in TEAMS.items() %}<option value="{{ key }}" {% if loop.index == 1 %}selected{% endif %}>{{ label }}（{{ team_counts.get(key, 0) }} 人）</option>{% endfor %}</select>
-          </label>
-          <label class="field">B 隊
-            <select name="team_b">{% for key, label in TEAMS.items() %}<option value="{{ key }}" {% if loop.index == 2 %}selected{% endif %}>{{ label }}（{{ team_counts.get(key, 0) }} 人）</option>{% endfor %}</select>
-          </label>
+        <div class="team-sides">
+        {% for side, label_side, pre in [('team_a', 'A 隊', 1), ('team_b', 'B 隊', 2)] %}
+        <div class="field team-pick">{{ label_side }}
+          <div class="team-chips">
+            {% for key, label in TEAMS.items() %}
+            <label class="team-chip team-{{ key }}"><input type="radio" name="{{ side }}" value="{{ key }}" {% if loop.index == pre %}checked{% endif %}><span>{{ label }}<small>{{ team_counts.get(key, 0) }} 人</small></span></label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
         </div>
         <p class="muted small">團體賽不開放下注，建立後直接按「開始」。卡住可按作廢。</p>
       </div>
@@ -87,16 +91,20 @@
             {% for u in drawn %}{% if not loop.first %}<b>VS</b>{% endif %}<span class="{{ 'team-' ~ u.team if u and u.team }}">{{ u.name if u else '（已刪除）' }}</span>{% endfor %}
           </div>
           <form method="post" action="/admin/rounds/{{ round.id }}/open-bets"><button type="submit" class="primary">📣 開放下注</button></form>
-          <form method="post" action="/admin/rounds/{{ round.id }}/draw" onsubmit="return confirm('兩位都重抽？')"><button type="submit">重抽</button></form>
+          <form method="post" action="/admin/rounds/{{ round.id }}/draw"><button type="submit">重抽</button></form>
         {% elif draw %}
           <button type="button" class="primary" disabled>🎡 大螢幕公布選手中…</button>
         {% else %}
           <form method="post" action="/admin/rounds/{{ round.id }}/draw"><button type="submit" class="primary">🎡 抽籤，抽出 2 位選手</button></form>
         {% endif %}
       {% elif round.status == 'open' %}
-        <form method="post" action="/admin/rounds/{{ round.id }}/lock"
-              onsubmit="return confirm('確定關盤？關盤後玩家不能再下注或修改。')">
-          <button type="submit" class="primary">🔒 關盤</button>
+        {% if round.game != 'live' %}
+        <form method="post" action="/admin/rounds/{{ round.id }}/lock-start">
+          <button type="submit" class="primary">🔒 關盤並開始</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/admin/rounds/{{ round.id }}/lock">
+          <button type="submit"{% if round.game == 'live' %} class="primary"{% endif %}>{{ '🔒 關盤' if round.game == 'live' else '只關盤' }}</button>
         </form>
       {% elif round.status == 'locked' and round.game == 'live' %}
         {% for s, name in [('A', round.option_a), ('B', round.option_b)] %}
@@ -110,8 +118,7 @@
           <button type="submit">重新開盤</button>
         </form>
       {% elif round.status == 'locked' %}
-        <form method="post" action="/admin/rounds/{{ round.id }}/start"{% if round.game in SOLO_GAMES %} class="pick-q"{% endif %}
-              onsubmit="return confirm({{ 'this.pick && this.pick.value ? \'確定開始？輪盤會停在「\' + this.pick.selectedOptions[0].text + \'」出題，結束後依名次自動發點數。\' : ' if round.game in SOLO_GAMES }}'{{ '確定開始？輪盤會從在線的玩家抽出題者，結束後依名次自動發點數。' if round.game in SOLO_GAMES else ('確定開始？倒數 3 秒後開賽，勝隊每人自動 +' ~ team_prize ~ ' 點。' if round.team_a else '確定開始？倒數 3 秒後開賽，結束後自動結算。') }}')">
+        <form method="post" action="/admin/rounds/{{ round.id }}/start"{% if round.game in SOLO_GAMES %} class="pick-q"{% endif %}>
           {% if round.game in SOLO_GAMES %}
           <label>🎯 出題者
             <select name="pick" aria-label="出題者">
@@ -125,6 +132,7 @@
           {% endif %}
           <button type="submit" class="primary">開始</button>
         </form>
+        <p class="muted small start-hint">{{ '輪盤停在選好的人，沒選就從在線的玩家抽；結束後依名次自動發點數。' if round.game in SOLO_GAMES else ('倒數 3 秒後開賽，勝隊每人自動 +' ~ team_prize ~ ' 點。' if round.team_a else '倒數 3 秒後開賽，結束後自動結算。') }}</p>
         {% if round.game not in NOBET_GAMES %}
         <form method="post" action="/admin/rounds/{{ round.id }}/reopen">
           <button type="submit">重新開盤</button>
@@ -171,8 +179,7 @@
   <div class="sub-h">主賽 PK 獲勝 · 每位成員 +{{ prize }}</div>
   <div class="team-grid">
     {% for key, label in TEAMS.items() %}
-      <form method="post" action="/admin/awards"
-            onsubmit="return confirm('{{ label }}主賽勝利？{{ label }} {{ team_counts.get(key, 0) }} 位成員每人 +{{ prize }} 點。')">
+      <form method="post" action="/admin/awards">
         <input type="hidden" name="target" value="team:{{ key }}">
         <input type="hidden" name="amount" value="{{ prize }}">
         <input type="hidden" name="reason" value="{{ label }}主賽 PK 勝利">
@@ -185,8 +192,7 @@
 
   <details class="custom-award">
     <summary>自訂發放（指定隊伍或玩家、可扣點）</summary>
-    <form method="post" action="/admin/awards" class="stack"
-          onsubmit="return confirm('確定發放？')">
+    <form method="post" action="/admin/awards" class="stack">
       <label class="field">對象
         <select name="target" required>
           <option value="">請選擇</option>
@@ -217,8 +223,7 @@
         <td>{{ a.reason }}</td>
         <td class="num {{ 'win' if a.delta > 0 else 'lose' }}">{{ '+' if a.delta > 0 }}{{ a.delta }}</td>
         <td>
-          <form method="post" action="/admin/awards/{{ a.batch }}/undo"
-                onsubmit="return confirm('撤銷這筆發放？點數會收回。')">
+          <form method="post" action="/admin/awards/{{ a.batch }}/undo">
             <button type="submit" class="link del">撤銷</button>
           </form>
         </td>
@@ -392,6 +397,14 @@
         document.getElementById('setting-hint').textContent = `預設 ${st.default}，可填 ${st.min}～${st.max}`;
       }
     };
+    // 團體賽：另一邊選過的顏色不能再選
+    const syncTeams = () => {
+      const a = nr.querySelector('input[name=team_a]:checked')?.value, b = nr.querySelector('input[name=team_b]:checked')?.value;
+      nr.querySelectorAll('input[name=team_a]').forEach(i => i.disabled = i.value === b);
+      nr.querySelectorAll('input[name=team_b]').forEach(i => i.disabled = i.value === a);
+    };
+    nr.querySelectorAll('input[name=team_a], input[name=team_b]').forEach(i => i.addEventListener('change', syncTeams));
+    syncTeams();
     nr.querySelectorAll('input[name=kind]').forEach(r => r.addEventListener('change', sync));
     gs.addEventListener('change', sync);
     document.getElementById('team-game').addEventListener('change', sync);
@@ -411,6 +424,10 @@
     sel.forEach(s => s.addEventListener('change', sync));
     sync();
   }
+  // 拿掉確認視窗後，防止連點送出兩次（例如發兩次點數）
+  document.addEventListener('submit', e => setTimeout(() => {
+    if (!e.defaultPrevented) e.target.querySelectorAll('button[type=submit]').forEach(b => b.disabled = true);
+  }));
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(b.dataset.link); b.textContent = '已複製'; }
     catch (e) { prompt('複製這個連結：', b.dataset.link); }

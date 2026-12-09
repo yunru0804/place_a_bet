@@ -698,11 +698,25 @@ def _admin_action(request: Request, fn, *args, ok: str):
 
 @app.post("/admin/rounds")
 def admin_create_round(request: Request, kind: str = Form("pk"), game: str = Form(""),
-                       team_a: str = Form(""), team_b: str = Form(""), setting: str = Form("")):
+                       team_a: str = Form(""), team_b: str = Form(""), setting: str = Form(""),
+                       draw: str = Form("")):
+    """draw=1：PK 盤建立後直接抽籤（大螢幕馬上轉輪盤）。"""
+    _require_admin(request)
     ok = {"pk": "PK 盤已建立，按「抽籤」抽出兩位選手。", "team": "團體賽已建立，準備好就按「開始」。",
           "solo": "全員賽已建立，請大家先開好頁面（和麥克風），準備好就按「開始」。"}.get(kind, "已建立。")
-    return _admin_action(request, db.create_round, kind,
-                         game or None, team_a or None, team_b or None, setting.strip() or None, ok=ok)
+    try:
+        db.create_round(kind, game or None, team_a or None, team_b or None, setting.strip() or None)
+    except db.BetError as e:
+        return redirect("/admin", str(e), error=True)
+    if kind == "pk" and draw:
+        with db.read() as conn:
+            rnd = db.active_round(conn)
+        try:
+            db.draw_pk(rnd["id"])
+        except db.BetError as e:
+            return redirect("/admin", f"PK 盤已建立，但抽籤失敗：{e}", error=True)
+        ok = "PK 盤已建立，開始抽籤，看大螢幕！"
+    return redirect("/admin", ok)
 
 
 @app.post("/admin/rounds/{round_id}/draw")
@@ -728,6 +742,21 @@ async def admin_start_pk(request: Request, round_id: int, pick: str = Form("")):
         return redirect("/admin", str(e), error=True)
     await hub.start(rnd, int(pick) if pick.isdigit() else None)
     return redirect("/admin", "已開始！")
+
+
+@app.post("/admin/rounds/{round_id}/lock-start")
+async def admin_lock_start(request: Request, round_id: int):
+    """PK 盤：關盤＋開始一次完成。"""
+    _require_admin(request)
+    if hub.game is not None:
+        return redirect("/admin", "已經有一場 PK 在進行中。", error=True)
+    try:
+        await asyncio.to_thread(db.lock_round, round_id)
+        rnd = await asyncio.to_thread(db.start_pk, round_id)
+    except db.BetError as e:
+        return redirect("/admin", str(e), error=True)
+    await hub.start(rnd)
+    return redirect("/admin", "已關盤，比賽開始！")
 
 
 @app.post("/admin/rounds/{round_id}/skip")
