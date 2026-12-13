@@ -598,18 +598,6 @@ def finish_pk(round_id: int, score_a: int, score_b: int, result: str | None) -> 
     return result
 
 
-def grant(rows: list[tuple[int, int, str]], target: str) -> None:
-    """直接發點數給多位玩家（同一批，可在後台整批撤銷）。rows = [(user_id, 點數, 原因)]"""
-    if not rows:
-        return
-    batch = secrets.token_hex(6)
-    with write() as conn:
-        conn.executemany(
-            "INSERT INTO adjustments (user_id, delta, reason, target, batch) VALUES (?, ?, ?, ?, ?)",
-            [(uid, delta, reason, target, batch) for uid, delta, reason in rows],
-        )
-
-
 def finish_solo(round_id: int, awards: list[tuple[int, int, str]]) -> bool:
     """全員賽結束：標記結算並依名次發點數。期間被作廢就不發，回傳 False。"""
     with write() as conn:

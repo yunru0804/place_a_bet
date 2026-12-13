@@ -133,7 +133,6 @@ ngrok http 8000 --url=<你在 ngrok 後台領的固定網域>
 ```
 app.py              路由：玩家頁 /p/<token>、後台 /admin、WebSocket /ws
 db.py               資料表、遷移、所有點數與下注規則
-game.py             相容入口（轉接到 pk.hub）
 pk/
   base.py           BaseGame / TeamGame / 判定工具
   hub.py            WebSocket 廣播與一場進行中的遊戲
