@@ -20,7 +20,7 @@ from db import BetError
 
 _rng = random.SystemRandom()
 
-DEFAULT_PRICES = {"clue1": 100, "clue2": 200, "clue3": 300, "ticket": 200}
+DEFAULT_PRICES = {"clue1": 200, "clue2": 300, "clue3": 500, "ticket": 500}
 FREE_TICKETS = 1            # 每位參加者送的抽獎券
 MAX_TICKETS_PER_BUY = 50
 CLUE_MAX_LEN = 80
