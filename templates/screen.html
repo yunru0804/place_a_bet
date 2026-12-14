@@ -67,8 +67,22 @@
   // 輪次或狀態變了就整頁重畫（比賽進行中不要，比賽結束時擂台自己會重新整理）
   // 比賽結束後停在獲勝畫面，直到開了下一場（或開始交換禮物、重新開始）
   let held = false;
+  const KEY = 'board-before';
+  const ss = {get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+              set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
+              del: k => { try { sessionStorage.removeItem(k); } catch (e) {} }};
+  // 比賽要開始了：先記下賽前的排行榜，賽後拿來做「加分、名次上升」的動畫
+  {% if round and round.game != 'live' and round.status in ('locked', 'playing') %}
+  (async () => {
+    const old = JSON.parse(ss.get(KEY) || 'null');
+    if (old && old.round === now.round) return;           // 比賽中重新整理：保留原本的賽前紀錄
+    try { const r = await fetch('/admin/screen/board', H); if (r.ok && !r.redirected) ss.set(KEY, JSON.stringify({round: now.round, html: await r.text()})); } catch (e) {}
+  })();
+  {% endif %}
   window.holdResult = () => {
     held = true; window.pkLive = false;
+    // 獲勝畫面停 8 秒，再自動切到排行榜（排行榜會從賽前的名次動到現在）
+    setTimeout(() => { if (held) { ss.set('board-show', String(now.round)); location.reload(); } }, 8000);
     document.querySelectorAll('.scr-top .badge').forEach(b => { b.className = 'badge'; b.textContent = '🏆 比賽結束'; });
     let n = 0;
     const again = setInterval(() => { if (++n > 6) clearInterval(again); else if (window.fx && document.querySelector('.pk-result[class*=team-]')) fx.celebrate('small'); }, 5000);
@@ -98,35 +112,94 @@
   swap('live', '/admin/live', 3000);
   // 排行榜：換內容時，名次有變的人從舊位置滑到新位置；加分的人跳出 +多少、數字往上數
   const board = document.getElementById('board');
-  if (board) setInterval(async () => {
-    let html;
-    try { const r = await fetch('/admin/screen/board', H); if (!r.ok || r.redirected) return; html = await r.text(); } catch (e) { return; }
+  const fetchBoard = async () => { try { const r = await fetch('/admin/screen/board', H); if (r.ok && !r.redirected) return await r.text(); } catch (e) {} return null; };
+  // 動畫標籤專用的一層：排行榜換內容時不會被清掉
+  const fxLayer = () => {
+    let l = board.querySelector(':scope > .sb-fx');
+    if (!l) { l = document.createElement('div'); l.className = 'sb-fx'; board.appendChild(l); }
+    return l;
+  };
+  // 加分標籤：跟著那一列移動，數字從舊的往上數到新的
+  const popGain = (e, from, to, big) => {
+    const d = to - from, n = e.querySelector('.sb-num'), pod = e.classList.contains('sb-pod');
+    const tag = document.createElement('div');
+    tag.className = 'sb-plus' + (d < 0 ? ' minus' : '') + (big ? ' big' : ''); tag.textContent = (d > 0 ? '+' : '') + d;
+    // 標籤放在整個排行榜上面（列表的每一列會裁掉超出的部分，放在列裡面往上飄會被切掉），
+    // 每一格畫面跟著那一列的位置走，換名次時一起移動
+    fxLayer().appendChild(tag);
+    let alive = true;
+    const id = e.dataset.id;
+    const follow = () => {
+      if (!alive) return;
+      const row = board.querySelector(`[data-id="${id}"]`) || e;      // 排行榜換內容後，找新的那一列
+      const r = row.getBoundingClientRect(), bx = board.getBoundingClientRect();
+      tag.style.left = (r.left - bx.left + r.width * (pod ? .5 : .64)) + 'px';
+      tag.style.top = (r.top - bx.top + (pod ? -r.height * .08 : 0)) + 'px';
+      requestAnimationFrame(follow);
+    };
+    follow();
+    setTimeout(() => { alive = false; tag.remove(); }, big ? 3600 : 2500);
+    const t0 = performance.now(), dur = big ? 1500 : 1300;
+    const step = now => { const p = Math.min(1, (now - t0) / dur); n.textContent = Math.round(from + d * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+    if (d > 0 && (big || !pod)) e.classList.add(pod ? 'sb-pod-pop' : (big ? 'sb-glow-big' : 'sb-glow'));
+  };
+  // 換成新的排行榜：名次有變的人從舊位置滑到新位置，上升的標 ▲
+  // gains：一般更新時順便跳加分；big：賽後那一次，動作慢一點、上升的人發光
+  let lastHtml = board ? board.innerHTML : '';
+  const swapBoard = (html, gains, big) => {
+    lastHtml = html;
     const before = {};
     board.querySelectorAll('[data-id]').forEach(e => { before[e.dataset.id] = {rect: e.getBoundingClientRect(), total: +e.dataset.total, rank: +e.dataset.rank, pod: e.classList.contains('sb-pod')}; });
-    if (board.innerHTML === html) return;
+    const layer = fxLayer();
     board.innerHTML = html;
+    board.appendChild(layer);                                // 還在跳的加分標籤留著
     let gained = false;
     board.querySelectorAll('[data-id]').forEach(e => {
       const b = before[e.dataset.id]; if (!b) return;
       const r = e.getBoundingClientRect(), total = +e.dataset.total, rank = +e.dataset.rank, pod = e.classList.contains('sb-pod');
       if (b.pod === pod && (Math.abs(b.rect.top - r.top) > 2 || Math.abs(b.rect.left - r.left) > 2))
-        e.animate([{transform: `translate(${b.rect.left - r.left}px, ${b.rect.top - r.top}px)`}, {transform: 'none'}], {duration: 1100, easing: 'cubic-bezier(.3, .9, .3, 1)'});
-      else if (b.pod !== pod) e.animate([{opacity: 0, transform: 'translateY(40px) scale(.8)'}, {opacity: 1, transform: 'none'}], {duration: 700, easing: 'ease-out'});
-      if (total !== b.total) {
-        const d = total - b.total, n = e.querySelector('.sb-num'), tag = document.createElement('div');
-        tag.className = 'sb-plus' + (d < 0 ? ' minus' : ''); tag.textContent = (d > 0 ? '+' : '') + d;
-        const host = e.getBoundingClientRect(), bx = board.getBoundingClientRect();
-        tag.style.left = (host.right - bx.left - host.width * .18) + 'px'; tag.style.top = (host.top - bx.top) + 'px';
-        board.appendChild(tag); setTimeout(() => tag.remove(), 2500);
-        const t0 = performance.now(), from = b.total;
-        const step = now => { const p = Math.min(1, (now - t0) / 1300); n.textContent = Math.round(from + d * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
-        requestAnimationFrame(step);
-        if (d > 0) { gained = true; if (!pod) e.classList.add('sb-glow'); }
+        e.animate([{transform: `translate(${b.rect.left - r.left}px, ${b.rect.top - r.top}px)`}, {transform: 'none'}], {duration: big ? 1600 : 1100, easing: 'cubic-bezier(.3, .9, .3, 1)'});
+      else if (b.pod !== pod) e.animate([{opacity: 0, transform: 'translateY(40px) scale(.8)'}, {opacity: 1, transform: 'none'}], {duration: big ? 1000 : 700, easing: 'ease-out'});
+      if (gains && total !== b.total) { popGain(e, b.total, total, false); if (total > b.total) gained = true; }
+      if (rank < b.rank) {
+        if (!pod) { const up = document.createElement('span'); up.className = 'sb-up' + (big ? ' big' : ''); up.textContent = `▲${b.rank - rank}`; e.prepend(up); }
+        if (big) e.classList.add('sb-rise');
       }
-      if (rank < b.rank && !pod) { const up = document.createElement('span'); up.className = 'sb-up'; up.textContent = `▲${b.rank - rank}`; e.prepend(up); }
     });
     if (gained && window.sfx) sfx.play('coin');
-  }, 5000);
+  };
+  const applyBoard = (html, big) => {
+    if (html === lastHtml) return;                          // 跟上次一樣：不動（動畫加上去的標籤不算變化）
+    if (!big) return swapBoard(html, true, false);
+    // 賽後：① 先在賽前的排行榜上，一個一個跳出加分、數字往上數 ② 再換名次
+    lastHtml = html;
+    const next = {};
+    new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[data-id]').forEach(e => { next[e.dataset.id] = +e.dataset.total; });
+    let order = 0, gained = false;
+    board.querySelectorAll('[data-id]').forEach(e => {
+      const from = +e.dataset.total, to = next[e.dataset.id];
+      if (to === undefined || to === from) return;
+      if (to > from) gained = true;
+      setTimeout(() => { popGain(e, from, to, true); if (to > from && window.sfx) sfx.play('coin'); }, 300 + (order++) * 150);
+    });
+    if (gained) {                                           // 標題上方跳出「排行榜更新」
+      const t = document.createElement('div'); t.className = 'sb-banner'; t.textContent = '📈 排行榜更新！';
+      fxLayer().appendChild(t); setTimeout(() => t.remove(), 3200);
+    }
+    setTimeout(() => swapBoard(html, false, true), gained ? 2400 + order * 150 : 0);
+  };
+  if (board) {
+    // 賽後自動切過來：先放賽前的排行榜，1 秒後換成現在的，動畫就是這一場的加分和名次變化
+    const old = JSON.parse(ss.get(KEY) || 'null'), show = ss.get('board-show');
+    ss.del('board-show');
+    if (old && show && String(old.round) === show) {
+      ss.del(KEY);
+      board.innerHTML = lastHtml = old.html;
+      setTimeout(async () => { const html = await fetchBoard(); if (html) applyBoard(html, true); }, 1200);
+    }
+    setInterval(async () => { const html = await fetchBoard(); if (html) applyBoard(html, false); }, 5000);
+  }
   // ---- 抽順序、選禮物 ----
   const cer = document.getElementById('ceremony');
   if (cer) {

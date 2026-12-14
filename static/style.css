@@ -1662,3 +1662,25 @@ body.pk-on .tour-help { display: none; }
 .arena-timer.hurry { color: #ff6b6b; animation: timer-hurry .5s ease-in-out infinite alternate; }
 @keyframes timer-hurry { to { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .arena-timer.hurry { animation: none; } }
+
+/* 賽後自動切到排行榜：加分更大、名次上升的人發光、上方橫幅 */
+.sb-plus.big { font-size: 5vh; animation-name: sb-plus-big; animation-duration: 3.4s; }
+/* 賽後的加分：停在自己那一列，不往上飄（不會蓋到上面一列的數字） */
+@keyframes sb-plus-big { 0% { opacity: 0; transform: translate(-50%, 0) scale(.5); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 22%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+.sb-up.big { font-size: 3vh; animation-duration: 5s; }
+.sb-glow-big { animation: sb-glow-big 2.6s ease-out; }
+@keyframes sb-glow-big { 0%, 30% { box-shadow: 0 0 0 5px #7dff9a, 0 0 60px #7dff9a; transform: scale(1.03); } 100% { box-shadow: 0 4px 14px rgba(0, 0, 0, .4); transform: none; } }
+.sb-pod-pop { animation: sb-pod-pop 1.4s ease-out; }
+@keyframes sb-pod-pop { 0% { transform: none; } 25% { transform: translateY(-2.4vh) scale(1.06); filter: drop-shadow(0 0 2.4vh #7dff9a); } 100% { transform: none; } }
+.sb-rise { position: relative; }
+.sb-rise::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 3px #7dff9a; animation: sb-rise 4s ease-out forwards; }
+@keyframes sb-rise { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.sb-banner {
+  position: absolute; left: 50%; top: -4.2vh; z-index: 8; translate: -50% -50%; pointer-events: none; white-space: nowrap;
+  padding: 1vh 3vw; border-radius: 1.2vh; font: 400 5vh/1.1 var(--display); color: #1a1423;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold)); box-shadow: 0 0 0 .5vh #fff3b8, 0 1.4vh 4vh rgba(0, 0, 0, .55);
+  animation: sb-banner 3.2s ease-in-out forwards;
+}
+@keyframes sb-banner { 0% { opacity: 0; transform: scale(.6); } 12% { opacity: 1; transform: scale(1.08); } 20%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-3vh); } }
+@media (prefers-reduced-motion: reduce) { .sb-banner, .sb-glow-big, .sb-pod-pop, .sb-rise::after { animation-duration: .01s; } }
+.sb-fx { position: absolute; inset: 0; z-index: 7; pointer-events: none; overflow: visible; }
