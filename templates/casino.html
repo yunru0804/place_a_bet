@@ -37,12 +37,13 @@
     <input id="amount" type="number" min="{{ rules.min }}"{% if rules.max %} max="{{ rules.max }}"{% endif %} step="1" inputmode="numeric" value="{{ rules.min }}">
   </div>
   <div class="chips">
-    <button type="button" class="chip c10" data-set="10"><span>10</span></button>
-    <button type="button" class="chip c50" data-set="50"><span>50</span></button>
-    <button type="button" class="chip c100" data-set="100"><span>100</span></button>
-    <button type="button" class="chip c500" data-set="500"><span>500</span></button>
+    <button type="button" class="chip c10" data-add="10"><span>10</span></button>
+    <button type="button" class="chip c50" data-add="50"><span>50</span></button>
+    <button type="button" class="chip c100" data-add="100"><span>100</span></button>
+    <button type="button" class="chip c500" data-add="500"><span>500</span></button>
   </div>
   <div class="chip-tools">
+    <button type="button" class="ghost" id="clear">清除</button>
     <button type="button" class="allin" id="allin">ALL IN 🔥</button>
   </div>
 </section>
@@ -182,16 +183,26 @@
     store.set('casino_bet_' + TOKEN, v);
     return v;
   };
+  // 籌碼一直按會往上加（100、200、300…），最多加到身上的籌碼（或單手上限）
+  const cap = () => RULES.max ? Math.min(balance, RULES.max) : balance;
+  const setAmt = v => {
+    if (v > cap()) { v = cap(); shakeEl(amt); }
+    amt.value = Math.max(0, v);
+    amt.classList.remove('bump'); void amt.offsetWidth; amt.classList.add('bump');
+  };
   document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
     buzz(8); sfx('chip');
     c.classList.remove('tap'); void c.offsetWidth; c.classList.add('tap');
-    amt.value = RULES.max ? Math.min(+c.dataset.set, RULES.max) : +c.dataset.set;
+    setAmt((Math.floor(+amt.value) || 0) + +c.dataset.add);
   }));
+  $('clear').addEventListener('click', () => {
+    if (amt.disabled) return;
+    buzz(8); setAmt(0);
+  });
   $('allin').addEventListener('click', () => {
     if (amt.disabled) return;
     buzz([10, 30, 10]); sfx('chip');
-    amt.value = RULES.max ? Math.min(balance, RULES.max) : balance;
-    amt.classList.remove('bump'); void amt.offsetWidth; amt.classList.add('bump');
+    setAmt(cap());
   });
 
   const call = async (path, body) => {
@@ -329,14 +340,14 @@
     hlMult.textContent = s.steps ? `連中 ${s.steps} 次　目前 × ${s.mult}` : `押 ${s.bet} 點`;
     tabs.forEach(t => t.disabled = t.dataset.tab !== 'hilo');
     amt.disabled = true;
-    document.querySelectorAll('.chip').forEach(c => c.disabled = true);
+    document.querySelectorAll('.chip, #clear').forEach(c => c.disabled = true);
   };
   const hiloIdle = () => {
     hlPlay.hidden = true; hlCash.hidden = true; hlStart.hidden = false;
     hlStart.textContent = '再一局'; hlMult.textContent = '';
     tabs.forEach(t => t.disabled = false);
     amt.disabled = false;
-    document.querySelectorAll('.chip').forEach(c => c.disabled = false);
+    document.querySelectorAll('.chip, #clear').forEach(c => c.disabled = false);
   };
   hlStart.addEventListener('click', async () => {
     if (busy) return;
@@ -406,8 +417,11 @@
     if (t && document.querySelector(`[data-panel="${t}"]`)) showTab(t);
   }
 
-  // ---------- 主持人開盤時提醒（不自動跳頁，免得打斷正在玩的人）----------
+  // ---------- 開放下注、輪到自己上場時：提醒後自動帶回主畫面（正在轉的那一把先轉完）----------
   const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  // 開放下注：大家都回去押；比賽開始：只有要上場的人回去，其他人可以繼續玩
+  const mustGo = s => s.status === 'open' || (s.status === 'playing' && s.mine);
+  let seen, leaving = false;
   const check = async () => {
     try {
       const r = await fetch(`/p/${TOKEN}/state`, {cache: 'no-store'});
@@ -417,10 +431,18 @@
       if (s.my_pick) { location.href = `/p/${TOKEN}/shop`; return; }     // 抽到我選禮物了
       box.hidden = !ALERT[s.status];
       if (ALERT[s.status]) box.querySelector('span').textContent = ALERT[s.status];
+      const now = `${s.round}|${s.status}`;
+      if (seen === undefined) seen = now;
+      if (now !== seen && mustGo(s)) leaving = true;
+      if (leaving && !busy) {
+        box.querySelector('span').textContent = ALERT[s.status] + ' 回到主畫面…';
+        setTimeout(() => location.href = `/p/${TOKEN}`, 1200);
+        leaving = false; seen = now;
+      }
     } catch (e) {}
   };
   check();
-  setInterval(check, 3000);
+  setInterval(check, 1500);
 })();
 </script>
 {% endblock %}

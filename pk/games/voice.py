@@ -1,6 +1,7 @@
 """全員賽：聲音模仿大賽。
 
-流程：輪盤抽一位出題者 → 出題者錄一段聲音 → 所有人（出題者也要）模仿這段聲音 → 依模仿度排名發點數
+流程：輪盤抽一位出題者 → 出題者錄一段聲音 → 大家輪流模仿（每一輪大螢幕先播題目，再換那個人錄，
+錄完馬上在大螢幕公布相似度；出題者最後一個）→ 依模仿度排名發點數
 （第 1 名 1500、第 2 名 1400…每名少 100，最少 100；同分同名次同點數）。
 主持人可以按「跳過等待」直接進到下一步。
 
@@ -116,7 +117,7 @@ def check_feats(feats) -> list | None:
 class VoiceGame(SoloGame):
     key = "voice"
     title = "🎙 聲音模仿大賽"
-    description = "輪盤抽一人出題（主持人也可以指定），所有人（含出題者）模仿那段聲音，越像名次越前：第 1 名 +1500，每名少 100。"
+    description = "輪盤抽一人出題（主持人也可以指定），大家輪流模仿那段聲音（出題者最後），大螢幕馬上公布每個人的相似度，越像名次越前：第 1 名 +1500，每名少 100。"
     order = 10
     CLIP_SEC = 5
     SETTING = {"attr": "CLIP_SEC", "label": "錄音長度（秒）", "fmt": "錄 {} 秒", "default": 5, "min": 3, "max": 10}
@@ -126,7 +127,9 @@ class VoiceGame(SoloGame):
     MIN_PRIZE = 100
     SPIN = 6.0             # 輪盤轉幾秒
     RECORD_TIME = 25.0     # 出題時間
-    IMITATE_TIME = 45.0    # 模仿時間（可以先重複聽題目）
+    TURN_TIME = 20.0       # 輪到的人：題目播完後，有這麼多秒可以錄
+    LISTEN_PAD = 1.0       # 大螢幕播完題目後，再等一下才換人錄
+    SCORE_SHOW = 4.5       # 錄完：大螢幕公布這個人的相似度幾秒
     REVEAL = 36.0          # 公布排名＋大家重聽
     SHOW_SEC = 8.2         # 其中前面這幾秒：大螢幕從第 3 名公布到第 1 名，之後才出現排行榜（_scenes.html 的 SHOW.list）
     IMIT_EXTRA = 1.5       # 模仿最長 = 題目長度 + 這麼多秒（不超過 CLIP_SEC）
@@ -143,6 +146,11 @@ class VoiceGame(SoloGame):
         self.prompt: dict | None = None
         self.expected: list[int] = []
         self.imits: dict[int, dict] = {}          # uid -> {clip, score}（pending = 計算中）
+        self.order: list[int] = []                # 輪流模仿的順序（出題者最後）
+        self.turn = -1
+        self.current: int | None = None           # 現在輪到誰
+        self.listen_end = 0.0                     # 這一輪：大螢幕播題目播到什麼時候
+        self.last: dict | None = None             # 剛錄完的人（公布相似度用）
         self.clips: dict[str, bytes] = {}
         self.ranking: list[dict] = []
         self.skipping = False
@@ -161,7 +169,8 @@ class VoiceGame(SoloGame):
     def host_status(self) -> str:
         done = sum(1 for v in self.imits.values() if not v.get("pending"))
         return {"roulette": "🎡 輪盤抽出題者", "record": f"🎙 {self.names.get(self.questioner, '')} 出題中",
-                "imitate": f"🦜 模仿中（{done}/{len(self.expected)} 人完成）",
+                "imitate": f"🦜 輪到 {self.names.get(self.current, '')} 模仿（{self.turn + 1}/{len(self.order)}）",
+                "score": f"📊 公布 {self.names.get(self.current, '')} 的相似度（{done} 人完成）",
                 "reveal": "🏆 公布排行榜中"}.get(self.phase) or super().host_status()
 
     def _clip(self, wav: bytes) -> str:
@@ -180,7 +189,16 @@ class VoiceGame(SoloGame):
             "need": len(self.expected),
             "done_n": sum(1 for v in self.imits.values() if not v.get("pending")),
             "imitated": [u for u, v in self.imits.items() if not v.get("pending")],
+            "turn": self.turn, "turns": len(self.order),
+            "order_left": self.order[self.turn + 1:] if self.turn >= 0 else self.order[:],     # 還沒輪到的人
+            "current": self.current, "current_name": self.names.get(self.current, "") if self.current else "",
+            # 到目前為止的分數（大螢幕角色名字下面顯示）
+            "scores": {str(u): v["score"] for u, v in self.imits.items() if not v.get("pending")},
         }
+        if self.phase == "imitate":
+            d["listen_in"] = max(0, int((self.listen_end - self.now()) * 1000))     # 幾毫秒後題目播完、換人錄
+        if self.phase == "score":
+            d["last"] = self.last
         if self.phase in ("imitate", "reveal") and self.prompt:
             d["prompt_clip"] = self.prompt["clip"]
         if self.phase == "reveal":
@@ -191,10 +209,12 @@ class VoiceGame(SoloGame):
 
     def handle(self, side, data):
         # 手機開始錄音時送 {a: 'rec'}：大螢幕讓那個人的角色唱歌
-        if data.get("a") == "rec" and self.phase in ("record", "imitate") and self.uid is not None:
+        if data.get("a") == "rec" and self.phase in ("record", "imitate") and self.uid is not None \
+                and (self.phase == "record" or self.uid == self.current):
             self.count_act(self.uid)
         # 錄音中的音量（0～100，-1 = 錄完）：轉給大螢幕，LED 的音波跟著真的聲音跳
-        elif data.get("a") == "lv" and self.phase in ("record", "imitate") and self.uid is not None:
+        elif data.get("a") == "lv" and self.phase in ("record", "imitate") and self.uid is not None \
+                and (self.phase == "record" or self.uid == self.current):
             try:
                 v = max(-1, min(100, int(data.get("v"))))
             except (TypeError, ValueError):
@@ -216,10 +236,13 @@ class VoiceGame(SoloGame):
                 return "這場不是由你出題。"
             if self.prompt is not None:
                 return "題目已經送出了。"
-            self.prompt = {"clip": self._clip(wav), "feats": feats}
+            # 題目長度（16kHz、16 位元單聲道 → 每秒 32000 位元組）：大螢幕每一輪播題目要等多久
+            self.prompt = {"clip": self._clip(wav), "feats": feats, "sec": max(0.5, (len(wav) - 44) / 32000)}
         elif role == "imitate":
             if self.phase != "imitate":
                 return "現在不是模仿時間。"
+            if uid != self.current:
+                return "還沒輪到你，等一下喔。"
             if uid in self.imits:
                 return "只能模仿一次喔。"
             self.imits[uid] = {"pending": True}
@@ -236,9 +259,6 @@ class VoiceGame(SoloGame):
             return self.CLIP_SEC
         sec = len(self.prompt["feats"]) * HOP_SEC + self.IMIT_EXTRA
         return max(2, min(self.CLIP_SEC, math.ceil(sec)))
-
-    def _all_done(self) -> bool:
-        return all(u in self.imits and not self.imits[u].get("pending") for u in self.expected)
 
     def _rank(self):
         rows = sorted(((v["score"], u) for u, v in self.imits.items() if not v.get("pending")), reverse=True)
@@ -273,7 +293,26 @@ class VoiceGame(SoloGame):
         if self.prompt is not None:
             on = set(self.online())
             self.expected = [u for u in self.sides if u in on or u == self.questioner]   # 出題者也要模仿
-            await self._stage("imitate", self.IMITATE_TIME, self._all_done)
+            others = [u for u in self.expected if u != self.questioner]
+            random.shuffle(others)
+            self.order = others + [self.questioner]                                   # 出題者最後一個
+            for i, u in enumerate(self.order):
+                if u != self.questioner and u not in self.online():                      # 中途離線：跳過
+                    continue
+                self.turn, self.current, self.last = i, u, None
+                listen = self.prompt["sec"] + self.LISTEN_PAD
+                self.listen_end = self.now() + listen
+                done = lambda u=u: u in self.imits and not self.imits[u].get("pending")
+                await self._stage("imitate", listen + self.TURN_TIME, done)
+                if self.imits.get(u, {}).get("pending"):
+                    await self.wait(done, 6)                                              # 還在算分數：等一下
+                r = self.imits.get(u)
+                self.last = {"uid": u, "name": self.names[u],
+                             "score": r["score"] if r and not r.get("pending") else None}
+                self.skipping = False                                                   # 公布分數：剛好 SCORE_SHOW 秒（不用等上傳）
+                await self.set_phase("score", self.SCORE_SHOW)
+                await self.wait(lambda: self.skipping, self.SCORE_SHOW)
+            self.current = None
         self._rank()
         await self._stage("reveal", self.REVEAL)
 
@@ -287,7 +326,7 @@ class VoiceGame(SoloGame):
         return rows, f"🥇 {top['name']} 模仿度 {top['score']} 分！共 {len(self.ranking)} 人模仿"
 
     CLIENT_JS = r"""
-  // ---- 聲音模仿大賽：輪盤 → 出題 → 全員模仿 → 排名 ----
+  // ---- 聲音模仿大賽：輪盤 → 出題 → 輪流模仿（每人錄完馬上公布相似度）→ 排名 ----
   const VX = {
     SR: 16000, N: 512, HOP: 400,         // 一格 25 毫秒（伺服器的 HOP_SEC）
     resample(pcm, from) {
@@ -394,7 +433,7 @@ class VoiceGame(SoloGame):
   const VO_ME = +(document.getElementById('arena').dataset.uid || 0) || null;
   const VO_IDLE = {phase: 'ready', imitated: [], need: 0, done_n: 0, wheel: []};
   const VO_COLORS = ['#e63946', '#f7c948', '#2ec4b6', '#4d7cff', '#ff8c42', '#8a5cf6', '#5dfc8d', '#ff5fa2'];
-  let voCtx = null, voStream = null, voRec = null, voBusy = false, voMsg = '', voSent = {}, voView = '', voPhase = null, voSpun = 0;
+  let voCtx = null, voStream = null, voRec = null, voBusy = false, voMsg = '', voSent = {}, voView = '', voPhase = null, voSpun = 0, voTurn = -1;
   const voCache = {};
   const voAudio = async () => {
     if (!voCtx) voCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -531,7 +570,7 @@ class VoiceGame(SoloGame):
 
   G.voice = {
     prepare() { if (side) voRender(); },
-    label: s => ({countdown: '準備…', roulette: '🎡 抽出題者', record: '🎙 出題中', imitate: '🦜 全員模仿中', reveal: '🏆 排行榜'})[s.phase] || '準備…',
+    label: s => ({countdown: '準備…', roulette: '🎡 抽出題者', record: '🎙 出題中', imitate: '🦜 輪流模仿', score: '📊 相似度', reveal: '🏆 排行榜'})[s.phase] || '準備…',
     panels: () => ({A: {big: ''}, B: {big: ''}}),
     render(s) {
       if (!$('vo')) {
@@ -567,15 +606,33 @@ class VoiceGame(SoloGame):
           role = voSent.prompt ? '' : `🎯 你出題！錄一句台詞、怪聲或歌（${sec} 秒內，講完會自動停）`;
           btns = voSent.prompt ? '' : voBtn('prompt', '🔴 開始錄題目', 'big', voBusy ? 'disabled' : '');
         } else role = `🎯 <b>${qn}</b> 出題中…`;
-      } else if (s.phase === 'imitate') {
-        if (side) {
-          role = voSent.imitate ? `等其他人…（${s.done_n}/${s.need}）`
-            : (iAmQ ? '換你模仿自己的題目！只有一次機會' : '聽完題目再模仿，只有一次機會');
-          btns = voBtn('play', '▶ 聽題目', 'play', `data-clip="${s.prompt_clip || ''}"`) +
-                 (voSent.imitate ? '' : voBtn('imitate', '🔴 開始模仿', 'big', voBusy ? 'disabled' : ''));
+      } else if (s.phase === 'imitate' || s.phase === 'score') {
+        const cn = esc(s.current_name || ''), mine = side && s.current === VO_ME, prog = `（${s.turn + 1}/${s.turns}）`;
+        const wait = s.phase === 'imitate' ? at(s.listen_in || 0) - performance.now() : 0;     // 大螢幕還在播題目
+        if (wait > 30) { clearTimeout(voShowT); voShowT = setTimeout(voRender, wait + 20); }
+        if (s.phase === 'imitate' && voTurn !== s.turn) {
+          voTurn = s.turn;
+          if (BIG && wait > 300) voPlay(s.prompt_clip);       // 每一輪：大螢幕先播題目給大家聽
+          if (mine) buzz([60, 40, 60], 'whoosh');             // 輪到自己：手機震動提醒
+        }
+        const myScore = side && s.scores ? s.scores[VO_ME] : undefined;
+        if (s.phase === 'score') {
+          const L = s.last || {};
+          role = BIG ? '' : L.score == null ? `${esc(L.name || '')} 沒有錄到` : `<b>${esc(L.name || '')}</b> 相似度 <b>${(+L.score).toFixed(1)}%</b>`;
+        } else if (mine) {
+          if (voSent.imitate) role = '送出 ✓ 看大螢幕公布分數！';
+          else if (wait > 30) role = '🎧 輪到你了！先聽大螢幕播題目…';
+          else {
+            role = '🎤 換你模仿！只有一次機會';
+            btns = voBtn('play', '▶ 再聽一次', 'play', `data-clip="${s.prompt_clip || ''}"`) +
+                   voBtn('imitate', '🔴 開始模仿', 'big', voBusy ? 'disabled' : '');
+          }
+        } else if (BIG) {
+          role = `🎤 輪到 <b>${cn}</b>${prog}`;
         } else {
-          role = `模仿中…（${s.done_n}/${s.need}）`;
-          btns = voBtn('play', `▶ ${qn} 的題目`, 'play', `data-clip="${s.prompt_clip || ''}"`);
+          role = `輪到 <b>${cn}</b> 模仿${prog}`;
+          if (myScore !== undefined) role += `<br><small>你的相似度 ${(+myScore).toFixed(1)}%</small>`;
+          else if (side && s.order_left && s.order_left.includes(VO_ME)) role += '<br><small>等一下會輪到你</small>';
         }
       } else if (s.phase === 'reveal') {
         const me = (s.ranking || []).find(r => r.uid === VO_ME);

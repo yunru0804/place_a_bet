@@ -278,7 +278,7 @@
 
   // 自動更新：正在打字或看禮物時先不打斷，輪到選禮物時例外
   const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
-  let dirty = false;
+  let dirty = false, seen;
   if (form) form.addEventListener('input', () => dirty = true);
   const check = async () => {
     try {
@@ -287,6 +287,15 @@
       const s = await r.json();
       $('alert').hidden = !ALERT[s.round];
       if (ALERT[s.round]) $('alert').querySelector('span').textContent = ALERT[s.round];
+      // 開放下注、輪到自己上場：帶回主畫面（正在寫線索就只提醒，不打斷）
+      const now = `${s.round_id}|${s.round}`;
+      if (seen === undefined) seen = now;
+      if (now !== seen && (s.round === 'open' || (s.round === 'playing' && s.mine)) && !dirty && !s.turn) {
+        seen = now;
+        $('alert').querySelector('span').textContent = ALERT[s.round] + ' 回到主畫面…';
+        setTimeout(() => location.href = BASE.replace(/\/shop$/, ''), 1200);
+        return;
+      }
       const stageMoved = s.v.split('|')[0] !== V.split('|')[0] || s.turn !== !!$('choose');
       const busy = dirty || document.querySelector('.gift-dlg[open]') || document.querySelector('form[data-sent]');
       if ((s.v !== V || s.balance !== BAL) && (!busy || stageMoved)) location.reload();

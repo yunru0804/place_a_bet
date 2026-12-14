@@ -1,7 +1,5 @@
 """團體跳繩：跟上繩拍點跳，連續與全員齊跳有加成。"""
 
-import asyncio
-
 from pk.base import TeamGame, winner
 
 

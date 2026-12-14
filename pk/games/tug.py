@@ -6,12 +6,14 @@ from pk.base import TeamGame
 
 
 class TugGame(TeamGame):
-    """團體拔河：兩隊全員一起點，先把繩結拉過線的隊伍贏。"""
+    """團體拔河：兩隊全員一起點，先把繩結拉過線的隊伍贏；時間到還沒過線，繩結偏向哪隊就哪隊贏。"""
     key = "tug"
     title = "🪢 拔河"
-    description = "兩隊全員一起狂點把繩子拉向自己！不計時，先把繩結拉過線的隊伍贏。依隊伍人數平均計算，人少不吃虧。勝隊每人 +1000 點，輸的不扣點！"
+    description = "兩隊全員一起狂點把繩子拉向自己！先把繩結拉過線的隊伍贏；時間到還沒過線，就看平均每人拉比較多下的隊伍（繩結偏向哪邊）。依隊伍人數平均計算，人少不吃虧。勝隊每人 +1000 點，輸的不扣點！"
     order = 10
     PULL = 2.0
+    DURATION = 120.0
+    SETTING = {"attr": "DURATION", "label": "限時（秒）", "fmt": "限時 {} 秒", "default": 120, "min": 30, "max": 600}
     MAX_PER_SEC = 20
     CLIENT_JS = r"""
   let tugLocal = 0;
@@ -118,14 +120,19 @@ class TugGame(TeamGame):
 
     async def run(self):
         await self.countdown()
-        await self.set_phase("play")
-        while abs(self.pos) < 100:
+        await self.set_phase("play", self.DURATION)
+        while abs(self.pos) < 100 and self.now() < self.phase_end:
             await asyncio.sleep(0.1)
             if self.dirty:
                 await self.push()
+        self.timeout = abs(self.pos) < 100
         await self.set_phase("done")
 
     def outcome(self):
-        w = "A" if self.pos <= -100 else "B" if self.pos >= 100 else None
+        # 繩結位置＝兩隊「平均每人拉的下數」的差，時間到也用它判定（0＝平手）
+        w = "A" if self.pos < 0 else "B" if self.pos > 0 else None
         a, b = self.taps["A"], self.taps["B"]
-        return w, a, b, f"拉過線！（{a} 下 : {b} 下）"
+        if not getattr(self, "timeout", False):
+            return w, a, b, f"拉過線！（{a} 下 : {b} 下）"
+        avg = lambda k: f"{self.taps[k] / max(1, self.size[k]):.1f}"
+        return w, a, b, f"時間到！平均每人 {avg('A')} 下 : {avg('B')} 下"

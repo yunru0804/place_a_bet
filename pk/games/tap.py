@@ -10,8 +10,8 @@ class TapGame(BaseGame):
     title = "⚡ 連打大賽"
     description = "時間內誰點得多誰贏！"
     order = 10
-    DURATION = 10.0
-    SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 10, "min": 5, "max": 60}
+    DURATION = 20.0
+    SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 20, "min": 5, "max": 60}
     MAX_PER_SEC = 25
     CLIENT_JS = r"""
   let tapLocal = 0;

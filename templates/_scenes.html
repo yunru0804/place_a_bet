@@ -526,7 +526,7 @@
     const PX = [0, -62, 62], PH = [46, 34, 24];                                          // 頒獎台：第 1、2、3 名的位置和高度
     const arrange = () => {
       const m = S.st, ph = m ? m.phase : 'ready', M = S.W / 2;
-      solo = ph === 'record' ? by(m.questioner) : null;
+      solo = ph === 'record' ? by(m.questioner) : (ph === 'imitate' || ph === 'score') && m.current ? by(m.current) : null;      // 出題者／輪到模仿的人站中間
       if (solo) { to(solo, M, FR() + 2, 1.45, 4); sides(cast.filter(c => c !== solo), 92); }
       else if (ph === 'reveal' && m.ranking && m.ranking.length) {
         pod = m.ranking.slice(0, 3).map(r => by(r.uid)).filter(Boolean);
@@ -545,18 +545,19 @@
       place() { arrange(); for (const c of cast) if (c.ty === undefined || c.x === 0 || !c.feet) { c.x = c.tx; c.feet = c.ty; c.z = c.tz; } },
       state(m, prev) {
         S.api.el.dataset.phase = m.phase;
-        if (!prev || prev.phase !== m.phase || prev.questioner !== m.questioner) {
+        if (!prev || prev.phase !== m.phase || prev.questioner !== m.questioner || prev.current !== m.current) {
           if (m.phase !== 'reveal') shown = 0;
           level = 0; wave = []; for (const c of cast) { c.singing = 0; c.lv = 0; }
           arrange();
-          if (m.phase === 'record' && prev) { S.sound('whoosh'); S.sound('cheer'); }
+          if ((m.phase === 'record' || (m.phase === 'imitate' && prev.current !== m.current)) && prev) { S.sound('whoosh'); S.sound('cheer'); }
         }
         const rank = m.phase === 'reveal' ? m.ranking || [] : [];
         for (const c of cast) {
-          const ok = m.phase === 'imitate' && (m.imitated || []).includes(+c.uid), r = rank.find(q => String(q.uid) === c.uid);
-          if (ok && !c.ok && prev) for (let i = 0; i < 14; i++) S.add({x: c.x + rnd(-10, 10), y: c.feet - rnd(10, 50), vx: rnd(-30, 30), vy: rnd(-60, -10), g: 50, life: rnd(.5, 1), c: pick(['#7dff9a', '#fff3b8']), star: 1, front: 1});
-          c.ok = ok; c.rank = r;
-          if (m.phase !== 'reveal') tag(c, ok ? `${label(c)} <i>✓</i>` : label(c));
+          const sc = (m.scores || {})[c.uid], r = rank.find(q => String(q.uid) === c.uid);
+          // 分數要等大螢幕公布（score 階段）才出現在名字下面，不先爆雷
+          const shown = sc !== undefined && !(m.phase === 'imitate' && String(m.current) === c.uid);
+          c.rank = r;
+          if (m.phase !== 'reveal') tag(c, shown ? `${label(c)} <i>${(+sc).toFixed(1)}%</i>` : label(c));
         }
       },
       act(c) { const m = S.st; c.singing = S.t + ((m.phase === 'imitate' ? m.imit_sec : m.clip_sec) || 5); },
@@ -583,7 +584,21 @@
           const msg = !n || el >= SHOW.list ? '' : el >= SHOW.b1 ? `<em>🥇 冠軍</em>${p(0)}` : el >= SHOW.roll ? '<em>🥁</em>冠軍是…' : el >= SHOW.b2 && n > 1 ? `<em>🥈 第 2 名</em>${p(1)}` : el >= SHOW.b3 && n > 2 ? `<em>🥉 第 3 名</em>${p(2)}` : '<em>🎤</em>誰最像？';
           if (led.innerHTML !== msg && cut.msg !== msg) { cut.msg = msg; led.innerHTML = msg; led.classList.remove('pop'); void led.offsetWidth; led.classList.add('pop'); }
           if (el >= SHOW.list) for (const c of cast) tag(c, c.rank ? `<i>${['🥇', '🥈', '🥉'][c.rank.rank - 1] || c.rank.rank}</i> ${label(c)}` : label(c));
-        } else if (cut.msg) { cut = {}; led.innerHTML = ''; }
+        } else if (ph === 'score' && st.last) {
+          // ---- 輪流模仿：公布剛剛那個人的相似度（數字從 0 往上跳） ----
+          const L = st.last;
+          if (cut.sc !== st.turn) { cut = {sc: st.turn, s0: t}; if (L.score != null) S.sound('drumroll'); }
+          const e = t - cut.s0, ROLL = 1.8, p = Math.min(1, e / ROLL);
+          const msg = L.score == null ? `<em>${esc(L.name)}</em>沒有錄到 😢`
+            : `<em>🎯 ${esc(L.name)} 的相似度</em>${(L.score * (1 - Math.pow(1 - p, 3))).toFixed(1)}<small>%</small>`;
+          if (led.innerHTML !== msg) led.innerHTML = msg;
+          if (p >= 1 && !cut.done && L.score != null) {
+            cut.done = 1; led.classList.remove('pop'); void led.offsetWidth; led.classList.add('pop');
+            const c = by(L.uid);
+            if (L.score >= 70) { S.sound('fanfare'); S.sound('cheer'); hot = 3; if (window.fx) fx.celebrate(L.score >= 85 ? 'big' : 'small'); if (c) c.sp.once(7, 1400); }
+            else { S.sound('pop'); if (c) c.sp.once(L.score >= 40 ? 6 : 5, 1400); }
+          }
+        } else if (cut.msg || cut.sc !== undefined) { cut = {}; led.innerHTML = ''; }
         // ---- 背景、LED ----
         g.drawImage(bg, 0, 0);
         hot = Math.max(0, hot - dt);

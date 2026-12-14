@@ -160,23 +160,6 @@ from pk.registry import SETTINGS as GAME_SETTINGS  # noqa: E402
 templates.env.globals["GAME_SETTINGS"] = GAME_SETTINGS
 templates.env.globals["GAME_CLIENT_JS"] = Markup(client_js())
 
-# 遊戲需要的第三方 JS（例如聲音模仿用的 Meyda）：一樣內嵌，不讓瀏覽器另外抓（會被 ngrok 警告頁擋）
-_vendor_cache: dict = {}
-
-
-def vendor_js(game: str | None) -> Markup:
-    from pk.registry import SPEC_BY_KEY
-    name = getattr(SPEC_BY_KEY.get(game), "VENDOR_JS", None)
-    if not name:
-        return Markup("")
-    if name not in _vendor_cache:
-        with open(os.path.join(BASE_DIR, "static", "vendor", name), encoding="utf-8") as f:
-            _vendor_cache[name] = Markup(f.read().replace("</", "<\\/"))
-    return _vendor_cache[name]
-
-
-templates.env.globals["vendor_js"] = vendor_js
-
 
 def asset_v(name: str) -> int:
     """static/ 底下檔案的版本號（修改時間），換檔就會變。"""
@@ -298,9 +281,10 @@ def player_state(token: str):
         epoch = db.get_epoch(conn)
         adj = db.adjustments_version(conn, user["id"])
         mall = shop.entry(conn, user["id"])
+        mine = bool(rnd and db.my_side(conn, rnd, user["id"]))
     return JSONResponse({"shop": mall["key"], "my_pick": mall["turn"],
                          "round": rnd["id"] if rnd else None,
-                         "status": rnd["status"] if rnd else None,
+                         "status": rnd["status"] if rnd else None, "mine": mine,
                          "epoch": epoch, "adj": adj, "team": user["team"]})
 
 
@@ -393,7 +377,8 @@ def shop_state(token: str):
         user = _player(conn, token)
         rnd = db.active_round(conn)
         return JSONResponse({"v": shop.version(conn, user["id"]), "turn": shop.entry(conn, user["id"])["turn"], "balance": user["balance"],
-                             "round": rnd["status"] if rnd else None})
+                             "round": rnd["status"] if rnd else None, "round_id": rnd["id"] if rnd else None,
+                             "mine": bool(rnd and db.my_side(conn, rnd, user["id"]))})
 
 
 def _shop_action(token: str, fn, *args, query: str = ""):
