@@ -20,6 +20,7 @@ class StopwatchGame(BaseGame):
     CLIENT_JS = r"""
   let runStart = 0, myStop = null, myStopRound = 0;
   G.stopwatch = {
+    tickBig: true,
     label: s => s.round_no ? `第 ${s.round_no}/${s.rounds} 回合 · 目標 ${s.target / 1000} 秒` : '準備…',
     panels(s) {
       const p = {};

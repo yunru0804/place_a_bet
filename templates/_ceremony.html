@@ -13,7 +13,7 @@
       <div class="cer-box"><canvas id="boxidle"></canvas></div>
     {% else %}
       {% if c.stage == 'reveal' %}<h2>禮物都有新主人了！</h2>
-      {% elif c.phase == 'chosen' %}<h2>{{ c.current.name }} 選好了！</h2><p class="cer-sub">等主持人公布</p>
+      {% elif c.phase == 'chosen' %}<h2>{{ c.current.name }} 選好了！</h2><p class="cer-sub">馬上公布！</p>
       {% elif c.swap %}<h2>{{ c.current.name }} 只剩自己的禮物</h2><p class="cer-sub">要跟誰交換呢？</p>
       {% else %}<h2>{{ c.current.name }}，請問你選擇幾號？</h2>{% endif %}
       <div class="cer-row">

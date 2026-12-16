@@ -13,12 +13,14 @@ class MemoryGame(BaseGame):
     ROUNDS = 10
     SETTING = {"attr": "ROUNDS", "label": "回合數", "fmt": "{} 回合", "default": 10, "min": 3, "max": 20}
     ITEM_MS = 650
-    LEAD_MS = 800
+    LEAD_MS = 1500          # 「出題中…」的時間，之後才開始閃
+    GAP = 1.0               # 閃完到「請作答」之間空一下，不會跟出題重疊
     PENALTY = 3.0
     ROUND_END = 2.0
     CLIENT_JS = r"""
   const PADS = ['🔴', '🔵', '🟢', '🟡'];
   let flashTimers = [];
+  const memInfo = t => { const el = $('meminfo'); if (el) el.textContent = t; };
   const flash = (i, ms = 350) => {
     const p = document.querySelector(`.pad[data-i="${i}"]`);
     if (!p) return;
@@ -49,17 +51,26 @@ class MemoryGame(BaseGame):
           flash(+b.dataset.i, 200); send({a: 'pad', i: +b.dataset.i}); buzz(10);
         });
       }
-      if (s.phase === 'show' && changed('phase', 'round_no')) {
-        flashTimers.forEach(clearTimeout);
-        flashTimers = s.seq.map((k, i) => setTimeout(() => flash(k, s.item_ms * 0.7), at(s.lead_ms + i * s.item_ms) - performance.now()));
+      const fresh = changed('phase', 'round_no');
+      if (fresh || s.phase !== 'show') {
+        // 出題：先「出題中…」→ 依序閃 →「準備作答…」；進到作答就把還沒閃完的停掉，不會重疊
+        flashTimers.forEach(clearTimeout); flashTimers = [];
+        document.querySelectorAll('.pad.lit').forEach(p => p.classList.remove('lit'));
+      }
+      if (s.phase === 'show' && fresh) {
+        const later = (ms, fn) => flashTimers.push(setTimeout(fn, Math.max(0, at(ms) - performance.now())));
+        later(0, () => memInfo('🧠 出題中…'));
+        later(s.lead_ms - 300, () => memInfo('👀 記住順序！'));
+        s.seq.forEach((k, i) => later(s.lead_ms + i * s.item_ms, () => flash(k, s.item_ms * 0.7)));
+        later(s.lead_ms + s.seq.length * s.item_ms, () => memInfo('⏳ 準備作答…'));
       }
       const mine = side ? s.status[side] : null;
       const info = {
-        countdown: '準備…', show: '👀 記住順序！',
-        input: side ? (mine === 'playing' ? '換你按！越快越好' : (mine === 'ok' ? '完成！等對手…' : '按錯了…')) : '選手輸入中…',
+        countdown: '準備…',
+        input: side ? (mine === 'playing' ? '✋ 請作答！越快越好' : (mine === 'ok' ? '完成！等對手…' : '按錯了…')) : '✋ 請作答！選手輸入中…',
         round_end: `第 ${s.round_no} 回合結束`, done: '',
-      }[s.phase] || '';
-      $('meminfo').textContent = info;
+      }[s.phase];
+      if (info !== undefined) memInfo(info);
       $('pads').classList.toggle('active', !!side && s.phase === 'input' && mine === 'playing');
     },
   };
@@ -115,7 +126,7 @@ class MemoryGame(BaseGame):
             self.progress = {"A": 0, "B": 0}
             self.status = {"A": "wait", "B": "wait"}
             self.times = {"A": None, "B": None}
-            show = (self.LEAD_MS + len(self.seq) * self.ITEM_MS) / 1000 + 0.3
+            show = (self.LEAD_MS + len(self.seq) * self.ITEM_MS) / 1000 + self.GAP
             await self.set_phase("show", show)
             await asyncio.sleep(show)
             self.status = {"A": "playing", "B": "playing"}

@@ -226,7 +226,7 @@
     timer.textContent = st.ends_in !== null && st.phase !== 'countdown'
       ? (left >= 60 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : left.toFixed(1)) : '';
     timer.classList.toggle('hurry', st.phase === 'play' && st.ends_in !== null && left <= 10);
-    if (!BIG && G[GAME] && G[GAME].tick) G[GAME].tick(now);
+    if (G[GAME] && G[GAME].tick && (!BIG || G[GAME].tickBig)) G[GAME].tick(now);   // tickBig：大螢幕也要跟著跑（停錶）
     requestAnimationFrame(tick);
   };
 
@@ -244,6 +244,7 @@
     if (!prev || prev.phase !== m.phase) { meIdle(m.phase); soloReveal(m); }
     // 倒數 3、2、1 的時候先不出現角色（會擋住倒數數字），倒數完才出現
     if (ME.on) ME.el.parentNode.style.visibility = m.phase === 'countdown' ? 'hidden' : '';
+    stage.classList.toggle('counting', m.phase === 'countdown');   // 倒數 3、2、1 時先藏題目，倒數完才出現，不會跟數字重疊
     crowdActs(m, !prev);
     if (!G[GAME]) return;
     label.textContent = G[GAME].label(m);

@@ -49,9 +49,9 @@
   {% elif me and me.no %}
     <h2 class="question">你選了</h2>
     <div class="my-prize">{{ gbox(me.no) }}</div>
-    <p class="shop-lead">先別說出來，等主持人公布！</p>
+    <p class="shop-lead">請看大螢幕公布！</p>
   {% elif c.phase == 'chosen' and c.current.user_id == user.id %}
-    <h2 class="question">選好了！</h2><p class="shop-lead">等主持人公布你要跟誰交換</p>
+    <h2 class="question">選好了！</h2><p class="shop-lead">請看大螢幕公布！</p>
   {% elif my_turn %}<h2 class="question">輪到你選禮物了！</h2>
   {% elif me %}<h2 class="question">你是第 {{ me.pos }} 個</h2><p class="shop-lead">請看大螢幕</p>
   {% elif c.phase in ('choose', 'chosen') %}
@@ -141,7 +141,7 @@
   <form method="post" action="{{ base }}/ticket" id="ticketform" data-price="{{ prices.ticket }}">
     <div class="stepper">
       <button type="button" data-step="-1" aria-label="少一張">−</button>
-      <output id="qty-show">1</output>
+      <input type="number" id="qty-show" class="qty-input" inputmode="numeric" pattern="[0-9]*" min="1" step="1" value="1" aria-label="張數">
       <button type="button" data-step="1" aria-label="多一張">＋</button>
     </div>
     <input type="hidden" name="qty" value="1"><input type="hidden" name="cost" value="{{ prices.ticket }}">
@@ -240,16 +240,22 @@
   const tf = $('ticketform');
   if (tf) {
     const price = +tf.dataset.price, btn = tf.querySelector('.gold-btn');
-    const max = Math.max(1, Math.min({{ qty_max }}, price ? Math.floor(BAL / price) : {{ qty_max }}));
+    // 張數沒有上限（只受籌碼限制）：可以按 ＋／−，也可以直接輸入數字
+    const max = Math.max(1, Math.min({{ qty_max }}, price ? Math.floor(BAL / price) : {{ qty_max }})), inp = $('qty-show');
     let q = 1;
-    const paint = () => {
-      $('qty-show').textContent = q; tf.elements.qty.value = q; tf.elements.cost.value = q * price;
+    const paint = (typing = false) => {
+      if (!typing) inp.value = q;
+      tf.elements.qty.value = q; tf.elements.cost.value = q * price;
       btn.disabled = q * price > BAL;
       btn.textContent = btn.disabled ? `籌碼不夠，需要 ${q * price}` : `買 ${q} 張 · ${q * price}`;
     };
     tf.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
       q = Math.max(1, Math.min(max, q + +b.dataset.step)); sfx.play('chip'); paint();
     }));
+    inp.addEventListener('input', () => { const n = parseInt(inp.value, 10); q = n >= 1 ? n : 1; paint(true); });
+    inp.addEventListener('change', () => paint());             // 離開輸入框：空白或 0 會變回 1
+    inp.addEventListener('focus', () => inp.select());
+    tf.addEventListener('submit', e => { if (q * price > BAL) e.preventDefault(); });
     paint();
   }
 
@@ -297,7 +303,7 @@
         return;
       }
       const stageMoved = s.v.split('|')[0] !== V.split('|')[0] || s.turn !== !!$('choose');
-      const busy = dirty || document.querySelector('.gift-dlg[open]') || document.querySelector('form[data-sent]');
+      const busy = dirty || document.querySelector('.gift-dlg[open]') || document.querySelector('form[data-sent]') || document.activeElement?.id === 'qty-show';   // 正在輸入張數也先不重新整理
       if ((s.v !== V || s.balance !== BAL) && (!busy || stageMoved)) location.reload();
     } catch (e) {}
   };

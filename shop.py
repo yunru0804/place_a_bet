@@ -2,7 +2,7 @@
 
 流程（meta.shop_stage）：
   shop   → 大家填線索；主持人開店後可以買線索、抽獎券
-  draw   → 一位一位來：抽出一位 → 他用手機選編號 → 主持人公布 → 禮物主人現場交給他 → 抽下一位
+  draw   → 一位一位來：抽出一位 → 他用手機選編號（選完馬上公布）→ 禮物主人現場交給他 → 抽下一位
            （抽獎券停售；線索還能買，主持人可以關掉）
   reveal → 全部公布完，大螢幕顯示「誰送給誰」總表
   end    → 儀式結束，大螢幕回到排行榜
@@ -22,10 +22,10 @@ _rng = random.SystemRandom()
 
 DEFAULT_PRICES = {"clue1": 200, "clue2": 300, "clue3": 500, "ticket": 500}
 FREE_TICKETS = 1            # 每位參加者送的抽獎券
-MAX_TICKETS_PER_BUY = 50
+MAX_TICKETS_PER_BUY = 100_000   # 只是防呆的上限，實際上受籌碼限制
 CLUE_MAX_LEN = 80
 DRAW_SECONDS = 14           # 大螢幕開獎演出的長度（templates/_drawshow.html 的時間表）；這段時間手機和後台先不公布結果
-HANDOVER_SECONDS = 10       # 大螢幕「交禮物」演出的長度（同一個檔案）；播完才公布到手機
+HANDOVER_SECONDS = 19       # 大螢幕「交禮物」演出的長度（同一個檔案）；播完才公布到手機
 CEREMONY = ("draw", "reveal")
 
 
@@ -210,7 +210,7 @@ def _pay(conn, user_id: int, cost: int, expected: int) -> None:
 def buy_ticket(user_id: int, qty: int, expected: int) -> str:
     """expected = 玩家畫面上看到的總價。"""
     if not 1 <= qty <= MAX_TICKETS_PER_BUY:
-        raise BetError(f"一次可以買 1 到 {MAX_TICKETS_PER_BUY} 張。")
+        raise BetError("張數不正確。")
     with db.write() as conn:
         if not sells(conn)["ticket"]:
             raise BetError("抽獎券現在沒有賣。")
@@ -272,7 +272,8 @@ def pick_gift(user_id: int | None, no: int, pos: int | None = None) -> str:
         if any(p["gift_id"] == gift["user_id"] for p in c["picks"]):
             raise BetError("這份禮物已經被選走了。")
         conn.execute("UPDATE picks SET gift_id = ? WHERE pos = ?", (gift["user_id"], cur["pos"]))
-        return f"你選了 {no} 號！" if user_id is not None else f"已幫 {cur['name']} 選好。"
+        _announce(conn)                      # 選完就公布，不用等主持人按
+        return f"你選了 {no} 號！請看大螢幕" if user_id is not None else f"已幫 {cur['name']} 選好並公布。"
 
 
 def swap_gift(user_id: int | None, target_pos: int, pos: int | None = None) -> str:
@@ -286,7 +287,8 @@ def swap_gift(user_id: int | None, target_pos: int, pos: int | None = None) -> s
         if target is None:
             raise BetError("請選一位要交換的人。")
         conn.execute("UPDATE picks SET swap_with = ? WHERE pos = ?", (target["pos"], cur["pos"]))
-        return f"要和 {target['name']} 交換，等主持人公布！"
+        _announce(conn)
+        return f"要和 {target['name']} 交換，請看大螢幕！"
 
 
 # ---------- 主持人動作 ----------
@@ -338,19 +340,24 @@ def draw_next() -> None:
                      (len(drawn) + 1, winner, time.time()))
 
 
-def announce() -> str:
+def _announce(conn) -> dict:
     """公布這一位的選擇，大螢幕播放交禮物的畫面。"""
+    c = ceremony(conn, spoiler=True)
+    if c["phase"] != "chosen":
+        raise BetError("他還沒選好。" if c["phase"] == "choose" else "現在沒有要公布的結果。")
+    pos = c["current"]["pos"]
+    if c["current"]["swap_with"]:
+        target = conn.execute("SELECT * FROM picks WHERE pos = ?", (c["current"]["swap_with"],)).fetchone()
+        conn.execute("UPDATE picks SET gift_id = ? WHERE pos = ?", (c["current"]["user_id"], target["pos"]))
+        conn.execute("UPDATE picks SET gift_id = ? WHERE pos = ?", (target["gift_id"], pos))
+    conn.execute("UPDATE picks SET announced_at = ? WHERE pos = ?", (time.time(), pos))
+    return c
+
+
+def announce() -> str:
+    """主持人手動公布（選完會自動公布，這個留著備用）。"""
     with db.write() as conn:
-        c = ceremony(conn, spoiler=True)
-        if c["phase"] != "chosen":
-            raise BetError("他還沒選好。" if c["phase"] == "choose" else "現在沒有要公布的結果。")
-        pos = c["current"]["pos"]
-        if c["current"]["swap_with"]:
-            target = conn.execute("SELECT * FROM picks WHERE pos = ?", (c["current"]["swap_with"],)).fetchone()
-            conn.execute("UPDATE picks SET gift_id = ? WHERE pos = ?", (c["current"]["user_id"], target["pos"]))
-            conn.execute("UPDATE picks SET gift_id = ? WHERE pos = ?", (target["gift_id"], pos))
-        conn.execute("UPDATE picks SET announced_at = ? WHERE pos = ?", (time.time(), pos))
-        return f"已公布 {c['current']['name']} 的禮物！"
+        return f"已公布 {_announce(conn)['current']['name']} 的禮物！"
 
 
 def rechoose() -> None:

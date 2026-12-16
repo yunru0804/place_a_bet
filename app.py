@@ -527,7 +527,9 @@ def _ceremony_ctx(conn) -> dict:
         if last["swap_with"]:
             t = c["picks"][last["swap_with"] - 1]
             giver, back = t["user_id"], t["no"]
-        hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back,
+        g = shop.my_gift(conn, giver)
+        clues = [] if back else [g[f"clue{i}"] for i in (1, 2, 3)]      # 揭曉是誰之前，先一條一條公布線索
+        hand = {"giver": people[giver], "to": people[last["user_id"]], "no": last["no"], "back": back, "clues": clues,
                 "owner": last["owner"], "age": max(0.0, time.time() - last["announced_at"])}
     gone = {p["user_id"] for p in (c["picks"][:-1] if c["phase"] == "spin" else c["picks"])}
     box = [shop.tickets(conn, uid) for uid in people if uid not in gone]     # 箱子裡還有幾個人的券
