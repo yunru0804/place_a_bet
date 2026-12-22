@@ -406,7 +406,9 @@
   // ---------- 交禮物：聖誕夜 ----------
   // 一般：剪影「是誰準備的？」→ 打燈揭曉 → 禮物跳到主人手上 → 飛給選的人 → 高舉過頭。交換：兩份禮物在空中交錯
   // 總長要比 shop.py 的 HANDOVER_SECONDS 短；演完停在最後的畫面，直到主持人抽下一位
-  const GT = {close: .45, open: 1.35, opened: 2, drum: 2.15, who: 3.9, up: 4.9, held: 5.6, toss: 6.1, got: 7.5, end: 8.8};
+  // 一般交禮物：布幕打開後先一條一條公布 3 條線索（每條 CSTEP 秒），再打鼓揭曉是誰
+  const CL = 2.2, CSTEP = 2.6, CD = 3 * CSTEP + .4;
+  const GT = {close: .45, open: 1.35, opened: 2, clue: CL, drum: 2.15 + CD, who: 3.9 + CD, up: 4.9 + CD, held: 5.6 + CD, toss: 6.1 + CD, got: 7.5 + CD, end: 8.8 + CD};
   const ST = {close: .45, open: 1.35, opened: 2, drum: 99, who: 0, up: 0, held: 0, toss: 3.5, got: 5, end: 6.6};
   const PINE = ['#05231d', '#0b4232', '#14694a', '#2b9a5e', '#86d98f'], LIGHT = ['#ff5a5f', '#ffd45a', '#5ab8ff', '#8dff9a', '#ff9be0'];
   const makeNight = (w, h, ground) => {
@@ -456,14 +458,16 @@
     for (let i = 0; i < tiers; i++) for (const f of [.3, .68]) { const y = top + (i + f) * tierH, r = halfAt(y) - 5, n = Math.max(1, Math.round(r / 8)); for (let j = 0; j <= n; j++) bulbs.push([(n ? -1 + 2 * j / n : 0) * r, y, bulbs.length % 5]); }
     return {c, bulbs, w, h};
   };
-  const give = ({giver, to, no, back, owner, age = 0}) => new Promise(done => {
+  const give = ({giver, to, no, back, owner, clues = [], age = 0}) => new Promise(done => {
     build();
     const old = live, swapped = !!back, H = swapped ? ST : GT, me = {stop: false};
     const tc = TEAM[to.team] || TEAM[''], el = document.createElement('div');
     el.className = 'show give';
     const gift = (n, cls) => `<div class="g-gift ${cls}"><span class="gbox" style="--x: ${n % 10}; --y: ${Math.floor(n / 10)}"></span></div>`;
     el.innerHTML = `<canvas></canvas><div class="g-act a0"></div><div class="g-act a1"></div>${gift(no, 'g0')}${back ? gift(back, 'g1') : ''}<canvas></canvas>
-      <div class="g-card">${gift(no, '')}${back ? gift(back, '') : ''}<p></p></div><div class="g-title"></div>`;
+      <div class="g-card">${gift(no, '')}${back ? gift(back, '') : ''}<p></p></div><div class="g-title"></div><ol class="g-clues"></ol>`;
+    const clueBox = el.querySelector('.g-clues'), clueLi = (swapped ? [] : clues).map((c, i) => {
+      const li = document.createElement('li'); li.innerHTML = `<b>線索 ${i + 1}</b><span></span>`; li.querySelector('span').textContent = c; clueBox.append(li); return li; });
     el.querySelector('.g-card p').textContent = swapped ? '最後一位，交換禮物！' : `${to.name} 選的禮物`;
     const acts = [giver, to].map((p, i) => {
       const a = el.querySelector('.a' + i), s = document.createElement('div'), n = document.createElement('div');
@@ -502,6 +506,9 @@
       if (hit(.02) || hit(H.open)) sfx.play('whoosh');
       if (hit(H.close)) { sfx.play('thud'); sfx.play('bells'); if (old) { old.stop = true; old.el.remove(); } }
       if (hit(H.drum)) sfx.play('drums');
+      clueLi.forEach((li, i) => { const k = H.clue + i * CSTEP; if (hit(k)) { sfx.play('sparkle'); sfx.play('blip'); } li.classList.toggle('on', t >= k); });
+      clueBox.classList.toggle('on', clueLi.length > 0 && t >= H.clue);      // 揭曉後線索留著，縮小放到上方中間（兩邊舉禮物的位置空出來）
+      clueBox.classList.toggle('mini', t >= H.who);
       if (!swapped && hit(H.who)) { sfx.play('stop'); sfx.play('win'); flash = .55; F.spark(LX / S, (feet - body * .5) / S, 70, 210, ['#fff', ...(TEAM[giver.team] || TEAM['']).slice(0, 2)]); }
       if (!swapped && hit(H.up)) sfx.play('jump');
       if (hit(H.toss)) { sfx.play('sparkle'); sfx.play('whoosh'); }
@@ -589,7 +596,7 @@
       A.n.style.visibility = on && lit ? 'visible' : 'hidden'; B.n.style.visibility = on ? 'visible' : 'hidden';
       A.n.classList.toggle('in', !swapped && lit);
       say(t < H.opened - .2 ? '' : swapped ? (won ? `${no} 號是 ${owner} 準備的` : `${to.name} 和 ${giver.name} 交換禮物！`)
-        : won ? `${giver.name} 送給 ${to.name}` : lit ? `是 ${giver.name} 準備的！` : `${no} 號禮物，是誰準備的？`, won || lit);
+        : won ? `${giver.name} 送給 ${to.name}` : lit ? `是 ${giver.name} 準備的！` : clueLi.length && t < H.drum - .2 ? `🔍 ${no} 號禮物的線索` : `${no} 號禮物，是誰準備的？`, won || lit);
       prev = t;
       if (t > H.end && !ended) { ended = true; done(); }
       requestAnimationFrame(frame);
