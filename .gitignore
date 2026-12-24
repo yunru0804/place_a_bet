@@ -15,6 +15,9 @@ instance/
 .env
 .env.*
 
+# 聽廣告猜句子的題庫：裡面有答案。用 tools/add_clip.py 加題目
+pk/listen_clips.json
+
 # 編輯器與系統檔
 .DS_Store
 .vscode/
@@ -27,10 +30,12 @@ instance/
 graphify-out/
 
 # 真人照片、AI 生成的原始動畫格 —— 個人資料，不要上傳
-# （轉好的角色圖 static/chars/ 會上傳，網站要用）
 picture/
+sprite_sheets/
+# 轉好的角色圖：新加的不上傳，沒有圖的人網站會顯示剪影。已經在 repo 裡的不受影響；要上傳某一張用 git add -f
+static/chars/
 
-# 新角色的原始動畫格（約 180 MB）；轉好的 static/chars/ 才上傳
+# 新角色的原始動畫格（約 180 MB）
 static/DS_party/
 static/DS_party_bk/
 
