@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}商場控台{% endblock %}
-{% block app_title %}DS賭場後台{% endblock %}
+{% block app_title %}CT賭場後台{% endblock %}
 {% block content %}
 {% macro step(name, label, cls='primary', ask='') %}
   <form method="post" action="/admin/shop/step/{{ name }}" {% if ask %}onsubmit="return confirm('{{ ask }}')"{% endif %}>
@@ -13,7 +13,7 @@
   <h1>商場控台</h1>
   <div class="head-links">
     <a href="/admin" class="board-link">‹ 後台</a>
-    <a href="/admin/screen" target="_blank" class="board-link">📺 大螢幕</a>
+    <a href="/admin/screen" target="_blank" class="board-link">大螢幕</a>
   </div>
 </header>
 
@@ -25,7 +25,7 @@
 
 <section class="card">
   {% if c.stage == 'shop' %}
-    <h2>{{ '🟢 商場營業中' if open else '🔴 商場沒開' }}</h2>
+    <h2>{{ '商場營業中' if open else '商場沒開' }}</h2>
     <p class="muted">{{ filled }} / {{ rows|length }} 人寫好線索{% if missing %}，還沒寫：{{ missing|join('、') }}{% endif %}</p>
     <div class="actions">
       <form method="post" action="/admin/shop/open"><input type="hidden" name="value" value="{{ 0 if open else 1 }}">
@@ -41,7 +41,7 @@
       {% else %}按一次抽一位，大螢幕會播開獎動畫。{% endif %}</p>
     <div class="actions">
       {% if c.phase != 'handover' or c.picks|length < c.total %}
-      <form method="post" action="/admin/shop/step/draw"><button type="submit" class="primary big-draw" {{ 'disabled' if wait }}>🎟️ 抽第 {{ c.picks|length + 1 }} 位</button></form>
+      <form method="post" action="/admin/shop/step/draw"><button type="submit" class="primary big-draw" {{ 'disabled' if wait }}>抽第 {{ c.picks|length + 1 }} 位</button></form>
       {% endif %}
       <form method="post" action="/admin/shop/open"><input type="hidden" name="value" value="{{ 0 if open else 1 }}">
         <button type="submit">{{ '停賣線索' if open else '繼續賣線索' }}</button></form>
@@ -50,7 +50,7 @@
     <h2>{{ c.current.name }} 選好了！</h2>
     <p class="muted">按下公布，大螢幕就會出現禮物主人把禮物交給他的畫面。</p>
     <div class="actions">
-      <form method="post" action="/admin/shop/step/announce"><button type="submit" class="primary big-draw">🎁 公布</button></form>
+      <form method="post" action="/admin/shop/step/announce"><button type="submit" class="primary big-draw">公布</button></form>
       {{ step('rechoose', '讓他重選', '', '清掉剛剛的選擇，讓他重選？') }}
     </div>
   {% elif c.phase == 'choose' %}
@@ -69,7 +69,7 @@
     </form>
   {% elif c.phase == 'done' %}
     <h2>全部公布完了！</h2>
-    <div class="actions">{{ step('reveal', '🎉 大螢幕顯示總表') }}</div>
+    <div class="actions">{{ step('reveal', '大螢幕顯示總表') }}</div>
   {% elif c.stage == 'reveal' %}
     <h2>大螢幕正在顯示總表</h2>
     <div class="actions">{{ step('end', '結束，大螢幕回到排行榜') }}</div>
@@ -112,7 +112,7 @@
     <thead><tr><th>玩家</th><th>線索</th><th class="num">抽獎券</th><th class="num">買過線索</th><th class="num">花費</th></tr></thead>
     <tbody>{% for r in rows %}
       <tr><td>{{ r.name }}{% if r.team %} <span class="team-tag team-{{ r.team }}">{{ TEAMS[r.team] }}</span>{% endif %}</td>
-        <td>{% if r.filled %}✅ 寫好了{% else %}<span class="lose">還沒寫</span>{% endif %}</td>
+        <td>{% if r.filled %}寫好了{% else %}<span class="lose">還沒寫</span>{% endif %}</td>
         <td class="num">{{ r.bought + free if r.filled else '' }}</td><td class="num">{{ r.clues or '' }}</td><td class="num">{{ r.spent or '' }}</td></tr>
     {% endfor %}</tbody>
   </table>

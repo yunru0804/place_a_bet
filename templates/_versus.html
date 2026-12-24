@@ -1,0 +1,188 @@
+{# 對戰選角畫面（格鬥遊戲的樣子）：左右兩格大頭像，中間是場地和選角方格。團體賽站兩隊的人，PK 站兩位選手。
+   後台選人時當預覽，大螢幕同步顯示。需要：fighters（所有玩家）、round。
+   用法：showVersus({a, b, game, pk, ready, hit, spin}, quick)，a／b 是隊伍或（pk 時）玩家 id；傳 null 收起來。
+   換了人就閃白，角色一直出拳；ready 先播 VS 橋段（VS_MS 毫秒）再公布規則。
+   call：招牌字換成這個，兩邊都燒火、繼續出拳（開放下注；下注內容在 #live，需要 bet_view）。
+   hit：'a'／'b'，沒換人也當作選定。spin：'a'／'b'，正在抽這一邊（框跑燈、另一邊變暗）；'ab' 兩邊一起抽。quick：直接換上，不播演出（輪轉中、重新整理）。後台預覽只有角色會動 #}
+{% set pk = round is not none and not round.team_a %}
+{% from "_face.html" import shade, face %}
+{% set sizes = fighters|selectattr('team')|groupby('team')|map('last')|map('length')|list %}
+{# 團體賽剛建立時先蓋著，換頁才不會閃到後面的比賽場景 #}
+<div class="versus" id="versus" {{ 'hidden' if not (bet_view or (round and round.team_a and round.status == 'locked')) }}>
+  <div class="vx-bg" aria-hidden="true">{% for i in range(9) %}<p>{{ 'CT CASINO ♠︎ CT CASINO ♥︎ CT CASINO ♣︎ CT CASINO ♦︎ ' * 2 }}</p>{% endfor %}</div>
+  <div class="vx{{ ' vx-pk' if pk }}{{ ' vx-bet' if bet_view }}" id="vx">
+    <div class="vx-mid">
+      {% if round and TAGS[round.game] %}<span class="pk-tag what vx-tag">{{ TAGS[round.game] }}</span>{% else %}<b class="vx-t" data-t="STAGE">STAGE</b>{% endif %}
+      <b class="vx-t vx-game" id="vx-game"></b>
+      <div class="vx-stage">
+        <img id="vx-img" alt="">
+        <svg viewBox="0 0 560 290" aria-hidden="true">{% for c in ('rim', 'bulb', 'bulb') %}<ellipse class="{{ c }}" cx="280" cy="145" rx="267" ry="132" pathLength="64"/>{% endfor %}</svg>
+        {% if pk %}<div class="vx-demo"></div>{% endif %}
+      </div>
+      <b class="vx-t" id="vx-call"></b>
+      {% if not bet_view %}
+      {# 團體賽一欄放兩個頭像，三欄的列數照人最多的那隊 #}
+      <div class="vx-slots" style="--cols: {{ (5 if fighters|length <= 15 else 7) if pk else 3 }}; --rows: {{ [2, (sizes|max + 1) // 2]|max if sizes else 2 }}">
+        {% if pk %}{% for f in fighters %}<span class="{{ 'team-' ~ f.team if f.team }}" data-key="{{ f.id }}">{{ face(f) }}<em>{{ f.name }}</em></span>{% endfor %}
+        {% else %}{% for key, label in TEAMS.items() %}<span class="team-{{ key }}" data-key="{{ key }}"><em>{{ label }}</em>{% for f in fighters if f.team == key %}{{ face(f) }}{% endfor %}</span>{% endfor %}{% endif %}
+      </div>
+      {% endif %}
+      <div class="rule-demo" id="vx-rule"><div class="vx-demo"></div><div class="rule-lines" id="vx-lines"></div></div>
+    </div>
+    {% for k in 'ab' %}<div class="vx-side vx-{{ k }}" id="vx-{{ k }}"><div class="vx-panel"><i class="vx-rays"></i><div class="vx-cam"></div></div><b class="vx-t vx-name"></b><p class="vx-who"></p></div>{% endfor %}
+    {% if bet_view %}<div id="live">{% include "_bets.html" %}</div>{% else %}<b class="vx-t vx-vs" data-t="VS">VS</b>{% endif %}
+  </div>
+  {% from "_demo.html" import demo %}{% for k in GAME_INFO if demo(k)|trim %}<template id="gd-{{ k }}">{{ demo(k) }}</template>{% endfor %}
+  {# 角色圖先放進頁面才會載入 #}
+  <div hidden>{% for f in fighters if f.vars %}<i style="{{ f.vars }}"></i>{% endfor %}</div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), box = $('versus'), vx = $('vx'), VS_MS = 1700;
+  const PEOPLE = {{ fighters | tojson }}, TEAMS = {{ TEAMS | tojson }}, GAMES = {{ GAME_INFO | tojson }}, RULES = {{ game_rules_meta() | tojson }};
+  const fmtRule = (key, setting) => {
+    const g = RULES[key];
+    if (!g) return {title: GAMES[key]?.[0] || '', head: '', short_length: '', how: GAMES[key]?.[1] || '', win: ''};
+    const n = setting != null && setting !== '' && !Number.isNaN(+setting) ? +setting : g.default;
+    const len = g.length_fmt ? (n != null ? g.length_fmt.replace('{}', n) : g.length_fmt) : '';
+    const head = len && g.prize ? `${len}${len.endsWith('）') ? '· ' : ' · '}${g.prize}` : len || g.prize;
+    const short_length = g.setting_fmt && n != null ? g.setting_fmt.replace('{}', n) : '';
+    return {title: g.title, head, short_length, how: g.how, win: g.win};
+  };
+  const shade = team => {{ shade('TEAM') | string | tojson }}.replace('TEAM', team || 'none');
+  const LOUD = document.body.classList.contains('screen'), CALM = !LOUD || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 固定畫在 1600×900 上，再整個縮放到外框的大小
+  const fit = () => { vx.style.scale = Math.min(box.clientWidth / 1600, box.clientHeight / 900); };
+  new ResizeObserver(fit).observe(box);
+  const put = (el, text) => { el.textContent = el.dataset.t = text; };                       // 街機字：外框和分色是兩層
+  const part = (k, sel) => $('vx-' + k).querySelector(sel);
+  const flash = (el, ms) => CALM || el.animate([{opacity: .9}, {opacity: .9, offset: .25}, {opacity: 0}], {duration: ms, pseudoElement: '::after'});
+  // [選到時, READY 時] 的動作列：角色圖 14 列有出拳、爆氣；13 列只有出拳，READY 時繼續出拳；12 列用側面勝利、待機；--fist: 0 的人一直側面待機
+  const moves = vars => !vars ? [1, 2] : vars.includes('--fist: 0') ? [0, 0] : vars.includes('--rows: 14') ? [12, 13] : vars.includes('--rows: 13') ? [12, 12] : [4, 0];
+
+  const fill = (k, key, pk) => {
+    const side = $('vx-' + k), cam = part(k, '.vx-cam'), name = part(k, '.vx-name');
+    if (side.dataset.key === key) return false;
+    side.dataset.key = key;
+    const list = PEOPLE.filter(p => pk ? String(p.id) === key : p.team === key), n = list.length, one = n < 2;
+    const team = pk ? list[0]?.team : key, label = pk ? list[0]?.name || '' : TEAMS[key];
+    const low = p => p.vars.includes('--fist: 0'); list.sort((p, q) => low(p) - low(q));      // 彎著腰喘的人站前排，臉才不會被擋住
+    side.className = `vx-side vx-${k}` + (team ? ' team-' + team : '');
+    put(name, label);
+    // 一個人：全身，連後腳（離中心約 17 格）到拳頭（最遠到格子邊）都放得下。
+    // 一隊：像拍團體照，肩並肩站在一起；三個人以上站兩排，後排墊高 LIFT 格、站在前排中間，臉都看得到
+    const tall = part(k, '.vx-panel').clientHeight, per = Math.ceil(n / (n < 3 ? 1 : 2)), GAP = 20, LIFT = 27;
+    const crowd = Math.min(6.9, 484 / (GAP * (per - 1) + 32));
+    let top = 0, reach;
+    const seats = [];                                                                        // [站的位置, 名字]，由左到右寫在框內、隊名上面
+    cam.replaceChildren(...list.map((p, i) => {
+      const s = document.createElement('i'), px = (v, none) => +(p.vars.match(`--${v}: ([\\d.]+)`)?.[1] || none);
+      const fw = px('fw', 72), fh = px('fh', 74);                                            // 動作越大的圖，格子越大
+      const size = one ? Math.min((tall - 20) / fh, 476 / (fw / 2 + 17)) : crowd * (p.vars ? 1 : .74);      // 剪影出拳比較寬
+      const back = i < n - per, m = back ? n - per : per, c = back ? i : i - (n - per);
+      const gap = back && m === per ? GAP * 1.4 : GAP, turn = k === 'b' ? -1 : 1;              // 兩排一樣多人：後排站開一點。右邊那隊左右翻過來，順序照樣由左到右
+      const at = (c - (m - 1) / 2) * gap, x = 50 + turn * at * crowd / 4.9, y = one ? 0 : (back ? LIFT * crowd : 0) + 84;      // 84：腳下留給名字和隊名
+      seats.push([at, p.name]);
+      reach = size * fw / 2;
+      s.className = 'sprite';
+      s.moves = moves(p.vars);
+      top = size * (p.vars ? fh : 68);
+      s.wait = `${-i * .23}s`;                                                               // 大家出拳的時間錯開
+      s.setAttribute('style', `${p.vars || shade(p.team)}; --row: ${s.moves[0]}; --s: ${size}; z-index: ${back ? 1 : 3}; left: ${x}%; bottom: ${y}px; animation-delay: ${s.wait}`);
+      return s;
+    }));
+    part(k, '.vx-who').textContent = pk ? TEAMS[team] || '' : seats.sort((p, q) => p[0] - q[0]).map(s => s[1]).join('\u2002') || '還沒有隊員';
+    // [選角, READY] 的鏡頭：全身入鏡，跳起來、出拳都不出格；出拳的往後站，拳頭才不會被切掉
+    const z = Math.min(1, (tall - 20) / top), punch = one && n && ![4, 0].includes(cam.firstChild.moves[0]);
+    cam.team = !one;
+    cam.far = one && n ? [0, 1].map(j => `translate(${j || !punch ? 0 : Math.min(0, 231 - reach)}px, -20px) scale(${z})`) : ['', ''];
+    cam.style.transform = cam.far[0];
+    if (!n) cam.innerHTML = `<i class="sprite vx-none" style="${shade()}"></i><b class="vx-t vx-coin" data-t="INSERT COIN">INSERT COIN</b>`;
+    return n > 0;
+  };
+  const people = k => [...part(k, '.vx-cam').querySelectorAll('.sprite:not(.vx-none, .vx-fire)')];
+  const burn = (k, s) => {
+    const f = document.createElement('i');
+    f.className = 'sprite vx-fire';
+    f.setAttribute('style', `${shade()}; --row: 3; --s: ${s.style.getPropertyValue('--s')}; z-index: 0; left: ${s.style.left}; bottom: ${s.style.bottom}; animation-delay: ${s.wait}`);
+    part(k, '.vx-cam').append(f);
+  };
+  // READY：氣勢不收，一直到離開這個畫面。有爆氣動作的停在最後兩格輪流；沒有爆氣圖的人背後燒火，會出拳的繼續出拳
+  const rage = k => {
+    const cam = part(k, '.vx-cam'), all = people(k);
+    rest(k);
+    if (!all.length || cam.team) return;                                                    // 整隊的不爆氣、不燒火，照樣出拳：火會蓋到旁邊的人
+    all.forEach((s, j) => {
+      s.style.setProperty('--row', s.moves[1]);
+      if (s.moves[1] && s.moves[1] !== 12) { s.style.animationDelay = `${j * .06}s, ${1.4 + j * .06}s`; s.classList.add('rage'); if (s.moves[1] === 13) return; }
+      burn(k, s);
+    });
+    cam.style.transform = cam.far[1];
+    if (!CALM) cam.animate([{transform: cam.far[0]}, {transform: cam.far[1]}], {duration: 260, easing: 'ease-out'});
+  };
+  const rest = k => {
+    const cam = part(k, '.vx-cam');
+    cam.style.transform = cam.far[0];
+    cam.querySelectorAll('.vx-fire').forEach(f => f.remove());
+    people(k).forEach(s => { s.classList.remove('rage'); s.style.setProperty('--row', s.moves[0]); s.style.animationDelay = s.wait; });
+  };
+  const hit = k => {
+    if (CALM) return;
+    flash(part(k, '.vx-panel'), 380);
+    part(k, '.vx-name').animate([{transform: 'scale(1.9)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 200, easing: 'ease-in'});
+    $('vx-' + k).animate([0, -14, 11, -7, 4, 0].map(x => ({transform: `translateX(${x}px)`})), {duration: 260, delay: 120});
+  };
+  // 字長就縮小，不超出格子；兩邊用同一個大小
+  const even = (sel, size) => {
+    const els = ['a', 'b'].map(k => part(k, sel)), px = Math.min(...els.map(e => size(e.textContent)));
+    els.forEach(e => { e.style.fontSize = px + 'px'; });
+  };
+  let bridge;
+  window.showVersus = (v, quick) => {
+    clearTimeout(bridge);
+    box.hidden = !v;
+    if (!v) return;
+    const changed = ['a', 'b'].filter(k => fill(k, v[k], v.pk));
+    even('.vx-name', t => Math.min(112, 610 / (t.length || 1)));
+    even('.vx-who', t => Math.min(30, 462 / [...t].reduce((w, c) => w + (c < '\u2100' ? .58 : 1), 0)));
+    const hits = quick ? [] : v.hit ? [v.hit] : changed;
+    const vs = !!v.ready && !quick && !CALM && !document.hidden && !vx.classList.contains('ready');      // 分頁在背景時計時會變慢，不播橋段
+    const r = fmtRule(v.game, v.setting);
+    put($('vx-game'), v.call && r.short_length ? `${r.title} · ${r.short_length}` : r.title);
+    const img = `/static/stages/${v.pk ? 'studio' : v.game}.webp`;
+    if ($('vx-img').getAttribute('src') !== img) $('vx-img').src = img;
+    const parts = [];
+    for (const [tag, cls, txt] of [['b', 'rl-head', r.head], ['span', 'rl-how', r.how], ['span', 'rl-win', r.win]]) {
+      if (!txt) continue;
+      const e = document.createElement(tag); e.className = cls; parts.push(e);
+      txt.split(/(?<=，|· )/).forEach(t => { const c = document.createElement('span'); c.className = 'cl'; c.textContent = t; e.append(c); });      // 一小句一塊，不從詞的中間斷行
+    }
+    $('vx-lines').replaceChildren(...parts);
+    if (vx.dataset.game !== v.game) {                      // 同一款就不重放，示範才不會一直從頭開始
+      vx.dataset.game = v.game;
+      vx.querySelectorAll('.vx-demo').forEach(d => { const t = $('gd-' + v.game); d.replaceChildren(...(t ? [t.content.cloneNode(true)] : [])); });
+    }
+    vx.dataset.spin = v.spin || '';
+    put($('vx-call'), v.spin ? `${v.spin === 'a' ? '1P ' : v.spin === 'b' ? '2P ' : ''}抽籤中` : v.call || (v.ready ? 'READY?' : v.pk ? 'PLAYER SELECT' : 'TEAM SELECT'));
+    vx.querySelectorAll('span[data-key]').forEach(s => { s.dataset.pick = s.dataset.key === v.a ? '1P' : s.dataset.key === v.b ? '2P' : ''; });
+    vx.classList.toggle('clash', vs);
+    if (!v.ready && vx.classList.contains('ready')) ['a', 'b'].forEach(rest);
+    if (v.ready && !vs) ['a', 'b'].forEach(rage);
+    vx.classList.toggle('ready', !!v.ready && !vs);
+    if (v.call) changed.forEach(k => people(k).forEach(s => burn(k, s)));
+    fit();
+    if (vs) {
+      flash(vx, 300);
+      window.sfx?.play('thud');
+      bridge = setTimeout(() => {
+        vx.classList.replace('clash', 'ready'); flash(vx, 300);
+        rage('a'); rage('b');
+        window.sfx?.play('gong');
+      }, VS_MS);
+    } else if (hits.length) {
+      if (!v.ready) hits.forEach(hit);
+      window.sfx?.play('thud');
+    }
+  };
+})();
+</script>

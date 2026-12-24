@@ -7,15 +7,18 @@ from pk.base import BaseGame, winner
 class MemoryGame(BaseGame):
     """記憶：色塊依序閃爍，兩人同時照順序按，累計秒數低的贏。"""
     key = "memory"
-    title = "🧠 記憶挑戰"
-    description = "記住色塊閃爍順序再照按（每回合多一格），按錯或超時加罰秒，累計秒數少的贏"
+    title = "記憶挑戰"
+    tag = "記憶"
+    LENGTH_FMT = "共 {} 回合"
+    how = "記住顏色亮的順序，再照順序按一遍"
+    win = "按對又最快的贏，按錯或太慢算 10 秒"
     order = 50
     ROUNDS = 10
     SETTING = {"attr": "ROUNDS", "label": "回合數", "fmt": "{} 回合", "default": 10, "min": 3, "max": 20}
     ITEM_MS = 650
     LEAD_MS = 1500          # 「出題中…」的時間，之後才開始閃
     GAP = 1.0               # 閃完到「請作答」之間空一下，不會跟出題重疊
-    PENALTY = 3.0
+    PENALTY = 10            # 按錯、來不及，這回合就算 10 秒；作答時間也不超過它，按對的一定比按錯的少
     ROUND_END = 2.0
     CLIENT_JS = r"""
   const PADS = ['🔴', '🔵', '🟢', '🟡'];
@@ -34,11 +37,16 @@ class MemoryGame(BaseGame):
         const t = s.times[k];
         let sub = '';
         if (s.status[k] === 'ok') sub = `✓ ${sec(t)} 秒`;
-        else if (s.status[k] === 'fail') sub = `✗ 罰 ${sec(t)} 秒`;
+        else if (s.status[k] === 'fail') sub = `✗ 算 ${sec(t)} 秒`;
         else if (s.status[k] === 'playing') sub = `輸入中… ${s.progress[k]}/${s.level}`;
         p[k] = {big: sec(s.total[k]) + ' 秒', sub};
       }
       return p;
+    },
+    round(s) {
+      const t = s.times, bad = k => s.status[k] === 'fail';
+      if (s.phase !== 'round_end' || (t.A === t.B && !bad('A'))) return null;
+      return Object.fromEntries([['A', 'B'], ['B', 'A']].map(([k, x]) => [k, [!bad(k) && (bad(x) || t[k] < t[x]), bad(k) ? '沒按對' : `${sec(t[k])} 秒`]]));
     },
     render(s) {
       if (!$('pads')) {
@@ -59,15 +67,15 @@ class MemoryGame(BaseGame):
       }
       if (s.phase === 'show' && fresh) {
         const later = (ms, fn) => flashTimers.push(setTimeout(fn, Math.max(0, at(ms) - performance.now())));
-        later(0, () => memInfo('🧠 出題中…'));
-        later(s.lead_ms - 300, () => memInfo('👀 記住順序！'));
+        later(0, () => memInfo('出題中…'));
+        later(s.lead_ms - 300, () => memInfo('記住順序！'));
         s.seq.forEach((k, i) => later(s.lead_ms + i * s.item_ms, () => flash(k, s.item_ms * 0.7)));
-        later(s.lead_ms + s.seq.length * s.item_ms, () => memInfo('⏳ 準備作答…'));
+        later(s.lead_ms + s.seq.length * s.item_ms, () => memInfo('準備作答…'));
       }
       const mine = side ? s.status[side] : null;
       const info = {
         countdown: '準備…',
-        input: side ? (mine === 'playing' ? '✋ 請作答！越快越好' : (mine === 'ok' ? '完成！等對手…' : '按錯了…')) : '✋ 請作答！選手輸入中…',
+        input: side ? (mine === 'playing' ? '請作答！越快越好' : (mine === 'ok' ? '完成！等對手…' : '按錯了…')) : '請作答！選手輸入中…',
         round_end: `第 ${s.round_no} 回合結束`, done: '',
       }[s.phase];
       if (info !== undefined) memInfo(info);
@@ -91,7 +99,7 @@ class MemoryGame(BaseGame):
         return 3 + (round_no - 1) // 2
 
     def limit(self) -> float:
-        return len(self.seq) * 1.0 + 4
+        return min(len(self.seq) + 4, self.PENALTY)
 
     def public(self):
         d = {"round_no": self.round_no, "rounds": self.ROUNDS, "level": len(self.seq),
@@ -115,7 +123,7 @@ class MemoryGame(BaseGame):
                 self.times[side] = int((self.now() - self.input_start) * 1000)
         else:
             self.status[side] = "fail"
-            self.times[side] = int((self.limit() + self.PENALTY) * 1000)
+            self.times[side] = self.PENALTY * 1000
         self.mark()
 
     async def run(self):
@@ -136,7 +144,7 @@ class MemoryGame(BaseGame):
             for side in "AB":
                 if self.status[side] == "playing":
                     self.status[side] = "fail"
-                    self.times[side] = int((self.limit() + self.PENALTY) * 1000)
+                    self.times[side] = self.PENALTY * 1000
                 self.total[side] += self.times[side]
             await self.set_phase("round_end", self.ROUND_END)
             await asyncio.sleep(self.ROUND_END)

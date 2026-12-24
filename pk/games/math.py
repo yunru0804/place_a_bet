@@ -27,11 +27,38 @@ def _math_question():
     return f"{x} {op} {y} = ?", opts, opts.index(ans)
 
 
+def _term(c, n):
+    """c·xⁿ 寫成 3x²、x、5 這種樣子。"""
+    return (str(c) if c != 1 or n == 0 else "") + ("x" + ("" if n == 1 else "⁰¹²³⁴⁵"[n]) if n else "")
+
+
+def _diff_question():
+    """簡單的微分：axⁿ、ax + b、x² + bx。錯的選項是常見的算錯方式。"""
+    kind = random.choice(("power", "power", "line", "square"))
+    a, b, n = random.randint(2, 9), random.randint(2, 9), random.randint(2, 4)
+    if kind == "power":
+        a = random.randint(1, 5)
+        q, ans = _term(a, n), _term(a * n, n - 1)
+        wrong = {_term(a * n, n), _term(a, n - 1), _term(a + n, n - 1), _term(a * n, n - 2), _term(a * n, n + 1)}
+    elif kind == "line":
+        q, ans = f"{a}x + {b}", str(a)
+        wrong = {f"{a}x", str(b), str(a + b), "0"}
+    else:
+        q, ans = f"x² + {b}x", f"2x + {b}"
+        wrong = {"2x", f"x + {b}", str(b), f"2x² + {b}"}
+    opts = [ans, *random.sample(sorted(wrong - {ans}), 3)]
+    random.shuffle(opts)
+    return f"微分 {q}", opts, opts.index(ans)
+
+
 class MathGame(BaseGame):
     """搶答心算：同一題四選一，先答對得 1 分；答錯這題就不能再答。"""
     key = "math"
-    title = "🧮 搶答心算"
-    description = "同一題誰先答對得 1 分，答錯這題就不能再答，分數高的贏"
+    title = "搶答心算"
+    tag = "計算"
+    LENGTH_FMT = "共 {} 題"
+    how = "加減乘和簡單微分，搶先按對答案"
+    win = "先按對拿 1 分，按錯這題就不能再按"
     order = 40
     TOTAL_Q = 10
     SETTING = {"attr": "TOTAL_Q", "label": "題數", "fmt": "{} 題", "default": 10, "min": 3, "max": 30}
@@ -51,6 +78,11 @@ class MathGame(BaseGame):
       }
       return p;
     },
+    round(s) {
+      const over = s.phase === 'reveal';
+      return Object.fromEntries(['A', 'B'].filter(k => over || s.wrong[k]).map(k =>
+        [k, [over && s.q_winner === k, s.wrong[k] ? '答錯' : s.q_winner === k ? '搶到 1 分' : s.q_winner ? '慢了一步' : '沒作答']]));
+    },
     render(s) {
       if (s.phase !== 'question' && s.phase !== 'reveal') {
         if (s.phase === 'done') stage.innerHTML = '';
@@ -68,9 +100,12 @@ class MathGame(BaseGame):
         });
       }
       const mine = side && (answered === s.q_no || s.wrong[side]);
+      // 選錯馬上亮紅燈：大螢幕和觀眾看得到兩個人的，選手自己的手機先只看到自己的。綠燈等這題結束，另一個人才不會先看到答案
+      const bad = ['A', 'B'].filter(k => s.wrong[k] && (!side || side === k || s.phase === 'reveal')).map(k => s.picks[k]);
       document.querySelectorAll('#opts .opt').forEach((b, i) => {
         b.disabled = !side || s.phase !== 'question' || mine || !!s.q_winner;
         b.classList.toggle('correct', s.phase === 'reveal' && i === s.answer);
+        b.classList.toggle('wrong', bad.includes(i));
       });
       let info = $('qinfo');
       if (!info) { info = document.createElement('div'); info.id = 'qinfo'; info.className = 'qinfo'; stage.appendChild(info); }
@@ -86,12 +121,14 @@ class MathGame(BaseGame):
         self.points = {"A": 0, "B": 0}
         self.q_no = 0
         self.question, self.options, self.answer = "", [], -1
+        self.asked = set()
         self.wrong = {"A": False, "B": False}
+        self.picks = {}                   # 選錯的那個選項：{"A": 2}
         self.q_winner = None
 
     def public(self):
         d = {"points": self.points, "q_no": self.q_no, "question": self.question,
-             "options": self.options, "wrong": self.wrong, "q_winner": self.q_winner,
+             "options": self.options, "wrong": self.wrong, "picks": self.picks, "q_winner": self.q_winner,
              "total_q": self.TOTAL_Q}
         if self.phase == "reveal":
             d["answer"] = self.answer
@@ -109,14 +146,18 @@ class MathGame(BaseGame):
             self.points[side] += 1
         else:
             self.wrong[side] = True
+            self.picks[side] = i
         self.mark()
 
     async def run(self):
         await self.countdown()
         while self.q_no < self.TOTAL_Q:
             self.q_no += 1
-            self.question, self.options, self.answer = _math_question()
+            while not self.question or self.question in self.asked:      # 同一場不出重複的題目
+                self.question, self.options, self.answer = _math_question() if self.q_no % 3 else _diff_question()      # 每三題一題微分
+            self.asked.add(self.question)
             self.wrong = {"A": False, "B": False}
+            self.picks = {}
             self.q_winner = None
             await self.set_phase("question", self.Q_TIME)
             await self.wait(lambda: self.q_winner or all(self.wrong.values()), self.Q_TIME)
@@ -127,3 +168,18 @@ class MathGame(BaseGame):
     def outcome(self):
         a, b = self.points["A"], self.points["B"]
         return winner(a, b), a, b, f"{a} 分 : {b} 分"
+
+
+if __name__ == "__main__":          # python3 -m pk.games.math：把微分題真的算一遍，正確答案只有一個、選項不重複
+    import re
+    val = lambda t, x: sum(int(c or 1) * x ** (("⁰¹²³⁴⁵".index(p) if p else 1) if v else 0)
+                           for c, v, p in (re.fullmatch(r"(\d*)(x?)([⁰¹²³⁴⁵]?)", w).groups() for w in t.split(" + ")))
+    kinds = set()
+    for _ in range(20000):
+        q, opts, i = _diff_question()
+        f = q.removeprefix("微分 ")
+        slope = [(val(f, x + 1e-5) - val(f, x - 1e-5)) / 2e-5 for x in (1.3, 2.7)]
+        right = [all(abs(val(o, x) - d) < 1e-3 for x, d in zip((1.3, 2.7), slope)) for o in opts]
+        assert len(set(opts)) == 4 and right == [k == i for k in range(4)], (q, opts, i)
+        kinds.add(q)
+    print("微分題", len(kinds), "種，答案都對")

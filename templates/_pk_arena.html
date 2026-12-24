@@ -3,7 +3,7 @@
      data-round="{{ round.id }}" data-uid="{{ user.id if user is defined and user else '' }}" data-side="{{ my_side or '' }}" data-q="{{ ws_query }}" data-game="{{ round.game }}"
      data-name-a="{{ pk_a.name if pk_a else round.option_a }}" data-name-b="{{ pk_b.name if pk_b else round.option_b }}">
   <div class="arena-head">
-    <span class="arena-label" id="pk-label">{{ '⚡ 比賽中' if round.status == 'playing' else '等待主持人開始…' }}</span>
+    <span class="arena-label" id="pk-label">{{ '比賽中' if round.status == 'playing' else '等待主持人開始…' }}</span>
     <span class="arena-timer" id="pk-timer"></span>
   </div>
 
@@ -16,13 +16,19 @@
         <span class="lane-score" id="big-{{ s }}">–</span>
       </div>
       <div class="lane-sub" id="sub-{{ s }}"></div>
+      {% if not round.team_a and round.game not in SOLO_GAMES %}<div class="mark" id="mark-{{ s }}" hidden></div>{% endif %}
       <div class="track" id="track-{{ s }}" hidden><i id="bar-{{ s }}"></i></div>
+      {# 大螢幕的拔河：每個人拉了幾下。左右順序跟站在繩子上一樣（第一位靠中間） #}
+      {% if crowd is defined and round.game == 'tug' %}
+        {% from "_face.html" import face %}{% set team = fighters|selectattr('team', 'equalto', p.team)|list %}
+        <ol class="pull">{% for f in (team|reverse if s == 'A' else team) %}<li data-uid="{{ f.id }}"><b>0</b>{{ face(f) }}<i></i><span>{{ f.name }}</span></li>{% endfor %}</ol>
+      {% endif %}
     </div>
     {% if s == 'A' %}<div class="vs">VS</div>{% endif %}
   {% endfor %}
 
   <div class="stage" id="stage">
-    {% if not desc_shown %}<p class="stage-hint">{{ GAME_INFO[round.game][1] }}</p>{% endif %}{# 玩家頁、後台上面已經有說明 #}
+    {% if not desc_shown %}{% from "_rule.html" import rule_lines %}{{ rule_lines(game_rule(round.game, round.setting), 'stage-hint', key='' if round.team_a else round.game) }}{% endif %}{# 玩家頁、後台上面已經有說明 #}
   </div>
 
   {% set sheet = char_vars(user.avatar) if (user is defined and user and my_side and (round.team_a or round.game in SOLO_GAMES)) else '' %}
@@ -34,12 +40,13 @@
 
   {# 大螢幕：兩隊有設定角色的人（screen 頁才會給 crowd） #}
   {% if crowd is defined and crowd %}
+    {% from "_face.html" import shade %}
     <div class="crowd" id="crowd">
       {% for k in (('S',) if round.game in SOLO_GAMES else ('A', 'B')) %}
         <div class="crowd-side crowd-{{ k|lower }}">
           {% for c in crowd if c.side == k %}
             <div class="crowd-one" data-side="{{ k }}" data-team="{{ c.team or '' }}">
-              <div class="sprite crowd-sprite{{ ' noface' if not c.vars }}" data-uid="{{ c.uid }}" data-side="{{ k }}" style="{{ c.vars }}; --row: {{ 0 if round.team_a else 6 }}"></div>
+              <div class="sprite crowd-sprite{{ '' if c.vars else ' shade' if round.team_a else ' noface' }}" data-uid="{{ c.uid }}" data-side="{{ k }}" style="{{ c.vars or (shade(c.team) if round.team_a else '') }}; --row: {{ 0 if round.team_a else 6 }}"></div>
               <span class="crowd-score" hidden></span>
               <span class="crowd-name">{{ c.name }}</span>
             </div>
@@ -95,7 +102,7 @@
       e.style.setProperty('--row', row);
       e.style.setProperty('--frame', extra.frame || 0);
       e.style.setProperty('--dur', (extra.dur || 700) + 'ms');
-      e.classList.remove('loop', 'hold', 'once', 'shaking', 'hop', 'tapping');
+      e.classList.remove('loop', 'hold', 'once', 'shaking', 'hop', 'tapping', 'crying');
       void e.offsetWidth;                              // 讓 once 從第 1 格重新播
       e.classList.add(cls);
     };
@@ -105,6 +112,7 @@
       hold: (row, frame = 0) => set(row, 'hold', {frame}),
       // 播一次；給 then 的話播完再切回去
       once(row, dur = 700, then) { set(row, 'once', {dur}); if (then) back = setTimeout(then, dur); },
+      cry() { this.once(5, 700, () => set(5, 'crying')); },       // 跪下去，然後一直哭
       hop(dur = 640) { set(2, 'hop', {dur}); back = setTimeout(() => set(2, 'hold', {frame: 0}), dur + 60); },
       // 有動作才動：每按一下／搖一下就續 0.35 秒，停手就回到第 1 格不動（或交給 after）
       burst(row, cls, after, ms = 350) {
@@ -142,6 +150,21 @@
     }
     $('crowd').hidden = true;
   }
+  // PK 分出輸贏：贏的歡呼、輸的哭，名字旁邊蓋上 WIN／LOSE。r = {A: [贏了嗎, 為什麼], B: …}，還沒分出來 = null
+  const marked = {A: '', B: ''};
+  const marks = (r, moved) => {
+    for (const k of ['A', 'B']) {
+      const e = $('mark-' + k), m = r && r[k], was = marked[k];
+      if (!e) return;
+      marked[k] = m ? m.join('|') : '';
+      if (marked[k] !== was) {
+        e.hidden = !m;
+        if (m) { e.className = 'mark ' + (m[0] ? 'win' : 'lose'); e.innerHTML = `${m[0] ? 'WIN' : 'LOSE'}<small>${esc(m[1])}</small>`; }
+        if (BIG) BIG.mark(k, m ? m[0] : null);
+      }
+      if (m && (moved || marked[k] !== was)) crowdSide(k).forEach(c => m[0] ? c.sp.once(7, 1400) : c.sp.cry());
+    }
+  };
   // 每個階段的預設動作（遊戲裡的即時動作：自己由各遊戲呼叫 ME.xxx，大螢幕看 acts 有沒有增加）
   const idleOne = (sp, phase) => {
     if (!sp.on || phase === 'done') return;
@@ -162,7 +185,7 @@
     const acts = m.acts || {};
     for (const c of CROWD) {
       const n = acts[c.uid] || 0;
-      if (!first && n > c.seen && inGame(m.phase)) { c.sp.act(); if (BIG) BIG.act(c); }
+      if (!first && n > c.seen && inGame(m.phase) && !marked[c.side]) { c.sp.act(); if (BIG) BIG.act(c); }
       c.seen = n;
     }
   };
@@ -176,12 +199,12 @@
     for (const c of CROWD) {
       const r = rankOf(c.uid), tag = c.sp.el.parentNode.querySelector('.crowd-score');
       if (r && r.rank <= 3) c.sp.once(7, 1400);
-      if (tag && r) { tag.hidden = false; tag.textContent = `${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank} ${(+r.score).toFixed(1)}%`; }
+      if (tag && r) { tag.hidden = false; tag.textContent = `${r.rank} ${(+r.score).toFixed(1)}%`; }
     }
   };
   const endSprites = result => {
     if (IS_SOLO) return;                             // 全員賽：維持排行榜時的樣子
-    const fin = (sp, k) => result ? sp.once(result === k ? 7 : 5, 1400) : sp.loop(0);   // 贏：正面歡呼；輸：側面跪地
+    const fin = (sp, k) => !result ? sp.loop(0) : result === k ? sp.once(7, 1400) : sp.cry();   // 贏：正面歡呼；輸：跪著哭
     if (ME.on) fin(ME, side);
     CROWD.forEach(c => fin(c.sp, c.side));
     // 大螢幕會停在這個畫面，贏的人隔一下就再歡呼一次
@@ -216,7 +239,12 @@
   const tick = () => {
     if (ended || !st) { ticking = false; return; }
     const now = performance.now();
-    if (st.phase === 'countdown') {
+    count.classList.toggle('hold', !!st.wait);
+    if (st.wait) {                                   // 還有人的手機沒準備好：先寫在等誰，不倒數
+      const w = Object.values(st.wait), t = w.length > 5 ? `還差 ${w.length} 人` : w.length ? '還差 ' + w.join('、') : '';
+      count.hidden = false;
+      if (count.dataset.t !== t) { count.dataset.t = t; count.innerHTML = `<div>等手機連線<small>${esc(t)}</small></div>`; }
+    } else if (st.phase === 'countdown') {
       count.hidden = false;
       const n = Math.max(1, Math.ceil((at(st.ends_in) - now) / 1000));
       if (n !== lastCount) { lastCount = n; buzz(0, 'beep'); }
@@ -230,15 +258,20 @@
     requestAnimationFrame(tick);
   };
 
+  // 開賽前伺服器會等上場的人：整頁載入完才回報準備好了
+  const ready = () => { if (st && st.wait && el.dataset.uid in st.wait && document.readyState === 'complete') send({a: 'ready'}); };
+  window.addEventListener('load', ready);
   const onState = m => {
     prev = st; st = m; recvAt = performance.now();
+    ready();
     if (!prev) {
       window.pkLive = true;              // 告訴頁面輪詢：比賽中不要重新整理
-      document.querySelectorAll('dialog[open]').forEach(d => d.close());   // 開著戰績時比賽開始：關掉，才按得到按鈕
+      if (window.bgm) bgm(bgm.game);     // 大螢幕：換成這個遊戲的音樂
+      if (side) document.querySelectorAll('dialog[open]').forEach(d => d.close());   // 上場的人開著戰績、彈幕：關掉，才按得到按鈕
       document.body.classList.add('pk-on');  // 比賽中隱藏其他區塊，擂台佔滿畫面
       if (side) document.body.classList.add('pk-player');   // 上場的人才藏下方選單；觀眾留著，可以去娛樂城
       window.scrollTo(0, 0);
-      document.querySelectorAll('.badge.locked').forEach(b => { b.className = 'badge playing'; b.textContent = '⚡ 比賽中'; });
+      document.querySelectorAll('.badge.locked').forEach(b => { b.className = 'badge playing'; b.textContent = '比賽中'; });
     }
     if (prev && prev.phase === 'countdown' && m.phase !== 'countdown') buzz(0, 'go');
     if (!prev || prev.phase !== m.phase) { meIdle(m.phase); soloReveal(m); }
@@ -251,6 +284,7 @@
     if (!BIG || BIG.both) G[GAME].render(m);
     if (BIG) BIG.state(m, prev);
     setPanels();
+    marks(G[GAME].round ? G[GAME].round(m) : null, !prev || prev.phase !== m.phase);
     if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   };
 
@@ -264,14 +298,20 @@
     r.hidden = false;
     const winTeam = m.result && $('panel-' + m.result).className.match(/team-\w+/);
     if (winTeam) r.classList.add(winTeam[0]);          // 用獲勝隊伍的顏色
-    r.innerHTML = m.solo ? (m.voided ? '本輪已作廢' : `🏁 比賽結束！<small>${esc(m.summary)}</small>`) : m.result
-      ? `🏆 ${esc(NAMES[m.result])} 獲勝！<small>${esc(m.summary)}</small>`
-      : (m.summary === '本輪已作廢' ? '本輪已作廢' : `🤝 平手！本輪作廢退還<small>${esc(m.summary)}</small>`);
+    r.innerHTML = m.solo ? (m.voided ? '本輪已作廢' : `比賽結束！<small>${esc(m.summary)}</small>`) : m.result
+      ? `${esc(NAMES[m.result])} 獲勝！<small>${esc(m.summary)}</small>`
+      : (m.summary === '本輪已作廢' ? '本輪已作廢' : `平手！本輪作廢退還<small>${esc(m.summary)}</small>`);
     if (m.result) buzz([80, 40, 80], side && m.result !== side ? 'lose' : 'win');
     endSprites(m.result);
+    marks(m.result ? {A: [m.result === 'A', ''], B: [m.result === 'B', '']} : null);
     if (BIG) BIG.end(m.result);
     // 自己（或自己的隊）贏了：大慶祝；觀眾：小慶祝
     if (m.result && window.fx && !(side && m.result !== side)) window.fx.celebrate(side ? 'big' : 'small');
+    // 結算了：上場的人也能丟表情、傳彈幕。等一下才出現，免得還在狂點的手指按到
+    if (window.dmCans) setTimeout(() => {
+      document.body.classList.remove('pk-player');
+      dmCans(m.summary === '本輪已作廢' ? '' : !m.result || !side ? 'end' : m.result === side ? 'win' : 'lose');
+    }, 1000);
     if (window.holdResult && m.summary !== '本輪已作廢') window.holdResult();      // 大螢幕：停在結果，等主持人開下一場
     else setTimeout(() => location.replace(location.pathname), 4500);
   };
@@ -285,6 +325,7 @@
       if (m.type === 'lv') { if (BIG) BIG.level(m.uid, m.v); }     // 錄音中的音量（只傳給大螢幕）
       else if (m.type === 'state') onState(m);
       else if (m.type === 'end') finish(m);
+      else if (G[GAME] && G[GAME].on) G[GAME].on(m);                // 只有這款遊戲在用的訊息
     };
     ws.onclose = () => { if (!ended) setTimeout(connect, 1000); };
   };

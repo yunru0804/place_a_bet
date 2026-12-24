@@ -2,33 +2,38 @@
 {% from "_gift.html" import gift_sheet %}
 {# 投影用大螢幕（電腦接投影機）。不考慮手機排版。 #}
 {% block title %}大螢幕{% endblock %}
-{% block app_title %}DS賭場大螢幕{% endblock %}
+{% block app_title %}CT賭場大螢幕{% endblock %}
 {% block body_class %}player screen{% endblock %}
 {% block content %}
 {% include "_sfx.html" %}
 {% include "_fx.html" %}
+{% include "_fly.html" %}
+{% set opening = opening and not round and not in_ceremony and not in_finale %}
+{% set intro = intro and not round and not in_ceremony and not in_finale %}
 {% set arena = round and round.game != 'live' and round.status in ('locked', 'playing') %}
+{% include "_bgm.html" %}
 
-<header class="scr-top">
-  <div class="scr-brand">DS科大賭場</div>
+<header class="scr-top"{% if opening %} hidden{% endif %}>
+  <div class="scr-brand">CT科大賭場</div>
   {% if round %}
     <div class="scr-title">
-      <span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>
+      <span class="pk-tag">{{ '全員賽' if round.game in SOLO_GAMES else ('團體賽' if round.team_a else 'PK') }}</span>{% if TAGS[round.game] %} <span class="pk-tag what">{{ TAGS[round.game] }}</span>{% endif %}
       {{ round.title }}
     </div>
-    <span class="badge {{ round.status }}">{{ {'voting': '🎡 選手公布中', 'open': '● 開放下注', 'locked': ('準備開賽' if arena else '🔒 停止下注'), 'playing': '⚡ 比賽中'}[round.status] }}</span>
-  {% elif in_ceremony %}
-    <div class="scr-title">🎁 交換禮物</div>
+    <span class="badge {{ round.status }}">{{ {'voting': '選手公布中', 'open': '開放下注', 'locked': ('準備開賽' if arena else '停止下注'), 'playing': '比賽中'}[round.status] }}</span>
+  {% elif in_ceremony or in_finale %}
+    <div class="scr-title">交換禮物</div>
   {% else %}
-    <div class="scr-title">等待下一場…</div>
-    {% if shop_open %}<span class="badge open">🛒 商場營業中</span>{% endif %}
+    <div class="scr-title">{{ '活動結束' if f.stage == 'end' else '遊戲介紹' if intro else '等待下一場…' }}</div>
+    {% if shop_open %}<span class="badge open">商場營業中</span>{% endif %}
   {% endif %}
 </header>
 
-{% if not (arena and (round.game in ('jump', 'shake', 'tug', 'voice') or round.game in PK_GAMES)) %}{% include "_backdrop.html" %}{% endif %}{# 比賽場景有自己的背景 #}
+{% if not (arena and (round.game in ('jump', 'shake', 'tug', 'voice', 'listen') or round.game in PK_GAMES)) %}{% include "_backdrop.html" %}{% endif %}{# 比賽場景有自己的背景 #}
 {% if arena %}
-  {% set scene = round.game in ('jump', 'shake', 'tug', 'voice') or round.game in PK_GAMES %}{# 團體賽、聲音模仿、PK：場景佔滿整個螢幕 #}
+  {% set scene = round.game in ('jump', 'shake', 'tug', 'voice', 'listen') or round.game in PK_GAMES %}{# 團體賽、聲音模仿、PK：場景佔滿整個螢幕 #}
   {% if scene %}{% include "_scenes.html" %}{% endif %}
+  {% if round.game == 'listen' %}{% include "_yt.html" %}{% endif %}
   <section class="scr-stage{{ ' has-scene' if scene }}" id="{{ 'scr-scene' if scene else 'scr-stage' }}">
     <div class="scr-fit{{ ' wide' if round.team_a else ' solo' if round.game in SOLO_GAMES }}" id="{{ 'scr-scene-in' if scene else 'scr-fit' }}">
       {% set ws_query = '' %}{% set my_side = None %}
@@ -38,32 +43,85 @@
 {% elif round and round.status == 'voting' %}
   {% include "_pkdraw.html" %}
 {% elif round %}
-  <section class="scr-live">
-    {% if pk_a and pk_b %}
-      <div class="scr-vs"><span>{{ pk_a.name }}</span><b>VS</b><span>{{ pk_b.name }}</span></div>
-    {% endif %}
-    <div id="live">{% include "_live.html" %}</div>
-  </section>
+  {% set bet_view = true %}{# 接著 READY：同一個選角畫面，中間換成下注狀況 #}
+  {% include "_versus.html" %}
 {% elif in_ceremony %}
   <section class="scr-ceremony" id="ceremony" data-v="{{ ceremony_v }}">{% include "_ceremony.html" %}</section>
   {# 抽籤動畫用的名單：先放進頁面，角色圖才會預先載入 #}
   <div hidden>{% for p in people %}<i class="cand" data-id="{{ p.id }}" data-name="{{ p.name }}" data-team="{{ p.team or '' }}" style="{{ p.vars }}"></i>{% endfor %}</div>
+{% elif in_finale %}
+  <section class="scr-finale" id="finale" data-v="{{ finale_v }}">{% include "_finale.html" %}</section>
+  <div hidden>{% for p in fighters %}<i style="{{ p.vars }}"></i>{% endfor %}</div>{# 角色圖先載入，公布時才會馬上出現 #}
+{% elif opening %}
+  {% include "_opening.html" %}
+{% elif intro %}
+  {% include "_intro.html" %}
 {% else %}
   <section class="scr-board">
-    <h2>🏆 排行榜</h2>
+    <h2>排行榜</h2>
     <div id="board">{% include "_scrboard.html" %}</div>
   </section>
 {% endif %}
+{# 團體賽：後台在選隊伍時、建立後等開賽時，蓋上選隊畫面；開始倒數就收起來 #}
+{% if not in_ceremony and not in_finale and not opening and not intro and (not round or (round.team_a and round.status == 'locked')) %}{% include "_versus.html" %}{% endif %}{# 開場、介紹畫面不放選隊預覽，GAME START 才不會被蓋住 #}
+<div class="dm" id="dm" aria-hidden="true"></div>
+<div class="emo" data-side="" aria-hidden="true"></div>
+<div class="emo" data-side="A" aria-hidden="true"></div>
+<div class="emo" data-side="B" aria-hidden="true"></div>
 {% endblock %}
 
 {% block scripts %}
 {{ gift_sheet() }}
 {% if in_ceremony %}{% include "_drawshow.html" %}{% endif %}
 <script>
+// 彈幕、選隊畫面：大螢幕自己的一條連線，有沒有比賽都收得到
+(() => {
+  const fly = dmFly(document.getElementById('dm'), 7500);
+  // 表情：從 .emo 的起點冒出來，往上散成倒三角：剛出來衝得快，越高越慢，快到頂才變淡（位置每個場景不同，在 style.css）
+  // 方向每次跳黃金比例、一個一個放，全部人一起連點也不會疊在一起。放不下的等一下，等太久就不播
+  const emos = [...document.querySelectorAll('.emo')].map(box => ({box, side: box.dataset.side, n: 0, next: 0})), LIFE = 4000;
+  let turn = 0;
+  const pop = (to, c) => {
+    let s = emos.find(s => s.side === to);
+    if (!s.box.clientHeight) s = emos[1 + turn++ % 2];      // 沒指定丟給誰，中間又沒有空地：兩邊輪流
+    const now = performance.now(), at = Math.max(s.next, now), w = s.box.clientWidth, h = s.box.clientHeight;
+    if (at - now > 1500) return;
+    const e = document.createElement('i');
+    e.textContent = c; s.box.append(e);
+    s.next = at + LIFE * Math.max(1 / 40, e.offsetWidth * e.offsetHeight * 4 / (w * h));      // 三角形裡一半留空，最多 40 個
+    const x = s.n++ * .618 % 1 * w - e.offsetLeft;
+    const key = p => ({offset: p * p, opacity: Math.min(1, p * 10, 10 - p * 10),
+                       transform: `translate(calc(-50% + ${x * p}px), ${-h * p}px) scale(${Math.min(1, .3 + p * 4)}) rotate(${x / w * p * 50}deg)`});
+    e.animate([0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map(key), {duration: LIFE, delay: at - now}).onfinish = () => e.remove();
+  };
+  const connect = () => {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'dm') fly(m);
+      else if (m.type === 'emo') m.e.forEach(c => pop(m.to, c));
+      else if (m.type === 'gamestart') window.gameStart?.();
+      else if (m.type === 'finale') window.finalePoll?.();
+      else if (m.type === 'bgm') bgm.volume(m.v);
+      else if (m.type === 'dm_off') { fly.clear(); emos.forEach(s => { s.box.replaceChildren(); s.next = 0; }); }
+      else if (m.type === 'versus' && (m.v?.round ?? null) === {{ (round.id if round else none)|tojson }}) { (window.pickVersus || window.showVersus)?.(m.v); if (bgm.home) bgm(m.v ? 'select' : bgm.home); }
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  };
+  connect();
+  {% if round and round.team_a and round.status == 'locked' %}
+  // 團體賽剛建立：先接著顯示選隊畫面，等角色圖載入再進 VS
+  const v = {{ {'a': round.team_a, 'b': round.team_b, 'game': round.game, 'setting': round.setting}|tojson }};
+  showVersus(v, true);
+  setTimeout(() => showVersus({...v, ready: true}), 900);
+  {% endif %}
+})();
+</script>
+<script>
 (() => {
   const H = {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}};
   const now = {round: {{ (round.id if round else None)|tojson }}, status: {{ (round.status if round else None)|tojson }}, epoch: {{ epoch|tojson }},
-               ceremony: {{ in_ceremony|tojson }}, shop_open: {{ shop_open|tojson }}};
+               finale: {{ in_finale|tojson }}, ceremony: {{ in_ceremony|tojson }}, shop_open: {{ shop_open|tojson }}, opening: {{ opening|tojson }}, intro: {{ intro|tojson }}, people: {{ people_v|tojson }}};
   // 輪次或狀態變了就整頁重畫（比賽進行中不要，比賽結束時擂台自己會重新整理）
   // 比賽結束後停在獲勝畫面，直到開了下一場（或開始交換禮物、重新開始）
   let held = false;
@@ -71,6 +129,17 @@
   const ss = {get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
               set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
               del: k => { try { sessionStorage.removeItem(k); } catch (e) {} }};
+  // 布幕：開場特效最後關上，換到排行榜再打開
+  window.curtain = async shut => {
+    const halves = ['left', 'right'].map((side, i) => {
+      const e = document.createElement('i'), k = [{transform: `translateX(${i ? 100 : -100}%)`}, {transform: 'none'}];
+      e.className = 'op-curtain'; e.style[side] = 0; document.body.append(e);
+      return e.animate(shut ? k : k.reverse(), {duration: 900, easing: 'steps(18)', fill: 'both', delay: shut ? 0 : 300});
+    });
+    await Promise.all(halves.map(a => a.finished));
+    if (!shut) document.querySelectorAll('.op-curtain').forEach(e => e.remove());
+  };
+  if (ss.get('curtain')) { ss.del('curtain'); curtain(false); }
   // 比賽要開始了：先記下賽前的排行榜，賽後拿來做「加分、名次上升」的動畫
   {% if round and round.game != 'live' and round.status in ('locked', 'playing') %}
   (async () => {
@@ -81,9 +150,10 @@
   {% endif %}
   window.holdResult = () => {
     held = true; window.pkLive = false;
+    bgm('party');
     // 獲勝畫面停 8 秒，再自動切到排行榜（排行榜會從賽前的名次動到現在）
     setTimeout(() => { if (held) { ss.set('board-show', String(now.round)); location.reload(); } }, 8000);
-    document.querySelectorAll('.scr-top .badge').forEach(b => { b.className = 'badge'; b.textContent = '🏆 比賽結束'; });
+    document.querySelectorAll('.scr-top .badge').forEach(b => { b.className = 'badge'; b.textContent = '比賽結束'; });
     let n = 0;
     const again = setInterval(() => { if (++n > 6) clearInterval(again); else if (window.fx && document.querySelector('.pk-result[class*=team-]')) fx.celebrate('small'); }, 5000);
   };
@@ -93,56 +163,52 @@
       const r = await fetch('/admin/screen/state', H);
       if (!r.ok || r.redirected) return;
       const s = await r.json();
+      if (window.pkLive) return;                            // 問的途中剛好開賽
       if (held) {
-        if ((s.round && s.round !== now.round) || s.ceremony !== now.ceremony || s.epoch !== now.epoch) location.reload();
+        if ((s.round && s.round !== now.round) || s.ceremony !== now.ceremony || s.finale !== now.finale || s.epoch !== now.epoch) location.reload();
         return;
       }
-      // 儀式中商場開關只影響手機，不用重畫
-      if (['round', 'status', 'epoch', 'ceremony', ...(now.ceremony ? [] : ['shop_open'])].some(k => s[k] !== now[k])) location.reload();
+      if (now.opening && !s.opening && !s.round && !s.finale && window.gameStart) return gameStart();      // 連線剛好斷掉，沒收到通知
+      // 儀式中商場開關、名單只影響手機，不用重畫
+      if (['round', 'status', 'epoch', 'ceremony', 'finale', 'opening', 'intro', ...(now.ceremony ? [] : ['shop_open', 'people'])].some(k => s[k] !== now[k])) location.reload();
     } catch (e) {}
   }, 2000);
-  // 下注狀況、排行榜：只換內容
-  const swap = (id, url, ms) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    setInterval(async () => {
-      try { const r = await fetch(url, H); if (r.ok && !r.redirected) el.innerHTML = await r.text(); } catch (e) {}
-    }, ms);
-  };
-  swap('live', '/admin/live', 3000);
+  {% if round and (round.status == 'open' or (round.game == 'live' and round.status != 'voting')) %}
+  // 開放下注：兩位選手沿用 READY 的樣子。下注狀況有變才換，位置的移動交給瀏覽器（view transition），跟上次不一樣的亮一下
+  showVersus({{ {'a': round.player_a|string, 'b': round.player_b|string, 'pk': true, 'game': round.game, 'setting': round.setting, 'call': '開放下注' if round.status == 'open' else '停止下注'}|tojson }}, true);
+  const live = document.getElementById('live');
+  const lean = () => live.style.setProperty('--split', live.querySelector('.bet').dataset.split);
+  let last = live.innerHTML;
+  lean();
+  setInterval(async () => {
+    try {
+      const r = await fetch('/admin/live?screen=1', H), html = r.ok && !r.redirected ? await r.text() : '';
+      if (!html.trim() || html === last) return;
+      last = html;
+      const swap = () => {
+        const was = Object.fromEntries([...live.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e.textContent]));
+        live.innerHTML = html;
+        lean();
+        live.querySelectorAll('[data-k]').forEach(e => e.classList.toggle('hot', was[e.dataset.k] !== e.textContent));
+      };
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap).ready.catch(() => {});
+      else swap();
+    } catch (e) {}
+  }, 3000);
+  {% endif %}
   // 排行榜：換內容時，名次有變的人從舊位置滑到新位置；加分的人跳出 +多少、數字往上數
   const board = document.getElementById('board');
   const fetchBoard = async () => { try { const r = await fetch('/admin/screen/board', H); if (r.ok && !r.redirected) return await r.text(); } catch (e) {} return null; };
-  // 動畫標籤專用的一層：排行榜換內容時不會被清掉
-  const fxLayer = () => {
-    let l = board.querySelector(':scope > .sb-fx');
-    if (!l) { l = document.createElement('div'); l.className = 'sb-fx'; board.appendChild(l); }
-    return l;
-  };
-  // 加分標籤：跟著那一列移動，數字從舊的往上數到新的
+  // 加分：+多少寫在那個人自己的空位（.sb-gain），數字從舊的往上數到新的
   const popGain = (e, from, to, big) => {
-    const d = to - from, n = e.querySelector('.sb-num'), pod = e.classList.contains('sb-pod');
-    const tag = document.createElement('div');
-    tag.className = 'sb-plus' + (d < 0 ? ' minus' : '') + (big ? ' big' : ''); tag.textContent = (d > 0 ? '+' : '') + d;
-    // 標籤放在整個排行榜上面（列表的每一列會裁掉超出的部分，放在列裡面往上飄會被切掉），
-    // 每一格畫面跟著那一列的位置走，換名次時一起移動
-    fxLayer().appendChild(tag);
-    let alive = true;
-    const id = e.dataset.id;
-    const follow = () => {
-      if (!alive) return;
-      const row = board.querySelector(`[data-id="${id}"]`) || e;      // 排行榜換內容後，找新的那一列
-      const r = row.getBoundingClientRect(), bx = board.getBoundingClientRect();
-      tag.style.left = (r.left - bx.left + r.width * (pod ? .5 : .64)) + 'px';
-      tag.style.top = (r.top - bx.top + (pod ? -r.height * .08 : 0)) + 'px';
-      requestAnimationFrame(follow);
-    };
-    follow();
-    setTimeout(() => { alive = false; tag.remove(); }, big ? 3600 : 2500);
+    const d = to - from, n = e.querySelector('.sb-num'), tag = document.createElement('b');
+    tag.className = 'in' + (d < 0 ? ' minus' : ''); tag.textContent = (d > 0 ? '+' : '') + d;
+    e.querySelector('.sb-gain').replaceChildren(tag);
+    setTimeout(() => tag.animate([{opacity: 1}, {opacity: 0}], 400).finished.then(() => tag.remove(), () => tag.remove()), big ? 6500 : 3000);
     const t0 = performance.now(), dur = big ? 1500 : 1300;
     const step = now => { const p = Math.min(1, (now - t0) / dur); n.textContent = Math.round(from + d * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
-    if (d > 0 && (big || !pod)) e.classList.add(pod ? 'sb-pod-pop' : (big ? 'sb-glow-big' : 'sb-glow'));
+    if (d > 0) e.classList.add(e.classList.contains('sb-pod') ? 'sb-pod-pop' : 'sb-lit');
   };
   // 換成新的排行榜：名次有變的人從舊位置滑到新位置，上升的標 ▲
   // gains：一般更新時順便跳加分；big：賽後那一次，動作慢一點、上升的人發光
@@ -151,20 +217,21 @@
     lastHtml = html;
     const before = {};
     board.querySelectorAll('[data-id]').forEach(e => { before[e.dataset.id] = {rect: e.getBoundingClientRect(), total: +e.dataset.total, rank: +e.dataset.rank, pod: e.classList.contains('sb-pod')}; });
-    const layer = fxLayer();
+    const tags = [...board.querySelectorAll('.sb-gain > b')].map(t => [t.closest('[data-id]').dataset.id, t]);
     board.innerHTML = html;
-    board.appendChild(layer);                                // 還在跳的加分標籤留著
+    for (const [id, t] of tags) { t.classList.remove('in'); board.querySelector(`[data-id="${id}"] .sb-gain`)?.append(t); }      // 還亮著的加分跟著人走
     let gained = false;
     board.querySelectorAll('[data-id]').forEach(e => {
       const b = before[e.dataset.id]; if (!b) return;
       const r = e.getBoundingClientRect(), total = +e.dataset.total, rank = +e.dataset.rank, pod = e.classList.contains('sb-pod');
-      if (b.pod === pod && (Math.abs(b.rect.top - r.top) > 2 || Math.abs(b.rect.left - r.left) > 2))
-        e.animate([{transform: `translate(${b.rect.left - r.left}px, ${b.rect.top - r.top}px)`}, {transform: 'none'}], {duration: big ? 1600 : 1100, easing: 'cubic-bezier(.3, .9, .3, 1)'});
-      else if (b.pod !== pod) e.animate([{opacity: 0, transform: 'translateY(40px) scale(.8)'}, {opacity: 1, transform: 'none'}], {duration: big ? 1000 : 700, easing: 'ease-out'});
+      if (b.pod === pod && Math.abs(b.rect.width - r.width) < 4) {       // 滑動時墊底色，經過別人時字才不會疊在一起
+        const bg = pod ? 'transparent' : '#2b1020';
+        if (Math.abs(b.rect.top - r.top) > 2 || Math.abs(b.rect.left - r.left) > 2) e.animate([{transform: `translate(${b.rect.left - r.left}px, ${b.rect.top - r.top}px)`, background: bg}, {transform: 'none', background: bg}], {duration: big ? 1600 : 1100, easing: 'cubic-bezier(.3, .9, .3, 1)'});
+      } else e.animate([{opacity: 0, transform: 'translateY(40px) scale(.8)'}, {opacity: 1, transform: 'none'}], {duration: big ? 1000 : 700, easing: 'ease-out'});
       if (gains && total !== b.total) { popGain(e, b.total, total, false); if (total > b.total) gained = true; }
       if (rank < b.rank) {
-        if (!pod) { const up = document.createElement('span'); up.className = 'sb-up' + (big ? ' big' : ''); up.textContent = `▲${b.rank - rank}`; e.prepend(up); }
-        if (big) e.classList.add('sb-rise');
+        const up = document.createElement('i'); up.textContent = `▲${b.rank - rank}`; e.querySelector('.sb-gain').append(up);
+        if (big && !pod) e.classList.add('sb-lit');
       }
     });
     if (gained && window.sfx) sfx.play('coin');
@@ -183,9 +250,10 @@
       if (to > from) gained = true;
       setTimeout(() => { popGain(e, from, to, true); if (to > from && window.sfx) sfx.play('coin'); }, 300 + (order++) * 150);
     });
-    if (gained) {                                           // 標題上方跳出「排行榜更新」
-      const t = document.createElement('div'); t.className = 'sb-banner'; t.textContent = '📈 排行榜更新！';
-      fxLayer().appendChild(t); setTimeout(() => t.remove(), 3200);
+    if (gained) {                                           // 標題換成「排行榜更新！」幾秒
+      const h = board.previousElementSibling, was = h.textContent;
+      h.textContent = '排行榜更新！'; h.className = 'new';
+      setTimeout(() => { h.textContent = was; h.className = ''; }, 3200);
     }
     setTimeout(() => swapBoard(html, false, true), gained ? 2400 + order * 150 : 0);
   };
@@ -199,6 +267,67 @@
       setTimeout(async () => { const html = await fetchBoard(); if (html) applyBoard(html, true); }, 1200);
     }
     setInterval(async () => { const html = await fetchBoard(); if (html) applyBoard(html, false); }, 5000);
+  }
+  // ---- 頒獎、選禮物、總表（finale.py）----
+  const fin = document.getElementById('finale');
+  if (fin) {
+    const fitTags = () => fin.querySelectorAll('.fn-tags').forEach(e => { for (let k = 100; k > 45 && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1); k -= 5) e.style.setProperty('--k', k / 100); });
+    let asking = false, again = false;
+    // 同分開搶：準備 → 3、2、1 → 搶！
+    const cd = document.createElement('div'); cd.className = 'fn-cd'; cd.hidden = true; document.body.append(cd);
+    let at = 0, said = '';
+    setInterval(() => {
+      const n = Math.ceil((at - performance.now()) / 1000), t = !at ? '' : n > 3 ? '準備' : n > 0 ? String(n) : n > -1 ? '搶！' : '';
+      if (t === said) return;
+      said = t; cd.hidden = !t; cd.innerHTML = t && `<b>${t}</b>`;
+      if (t) sfx.play(n > 3 ? 'blip' : n > 0 ? 'beep' : 'fanfare');
+      if (t === '搶！') poll();
+    }, 50);
+    // 有人選定：全螢幕秀出是誰、選了幾號。同分的一個一個來，後面還有人就快一點
+    const got = document.createElement('div'), queue = []; got.className = 'fn-got'; got.hidden = true; document.body.append(got);
+    let showing = false;
+    const show = () => {
+      const [p, card] = queue.shift() || [];
+      showing = !!p; got.hidden = !p;
+      if (!p) return;
+      const no = p.dataset.no, h = document.createElement('h2'), pic = document.createElement('div');
+      pic.append(...[p.querySelector('.fn-char'), p.querySelector('.gbox')].filter(Boolean).map(e => e.cloneNode(true)));
+      h.append(p.querySelector('.fn-who').cloneNode(true), ' 選了 ', Object.assign(document.createElement('strong'), {textContent: no + ' 號'}));
+      got.replaceChildren(pic, h, ...['.fn-price', '.fn-tags'].map(k => card.querySelector(k).cloneNode(true)));       // 主持人要問「這是誰送的？」
+      got.lastChild.removeAttribute('style');       // 格子裡為了塞得下縮過字，這裡用原本的大小
+      sfx.play('fanfare'); fx.celebrate('big');
+      setTimeout(show, queue.length ? 3000 : 5000);
+    };
+    const chosen = () => new Map([...fin.querySelectorAll('.fn-group > [data-id]')].map(e => [e.dataset.id, e.dataset.no]));
+    const poll = window.finalePoll = async () => {
+      if (asking) { again = true; return; }
+      asking = true;
+      try {
+        const r = await fetch('/admin/screen/finale', H);
+        if (r.ok && !r.redirected) {
+          const s = await r.json(), phase = v => v.split('|')[0];
+          at = s.open_in == null ? 0 : at || (s.open_in && performance.now() + s.open_in * 1000);
+          if (!s.on) location.reload();
+          else if (s.v !== fin.dataset.v) {
+            const was = phase(fin.dataset.v), is = phase(s.v), old = chosen();
+            fin.innerHTML = s.html; fin.dataset.v = s.v;
+            fitTags(); bgm(s.bgm);
+            if (is === 'table' && was !== is) { sfx.play('jackpot'); fx.celebrate('jackpot'); queue.length = 0; got.hidden = true; }
+            else {
+              const now = [...fin.querySelectorAll('.fn-group > [data-id]')].filter(e => e.dataset.no && old.has(e.dataset.id) && old.get(e.dataset.id) !== e.dataset.no);      // 換到別組的不算
+              queue.push(...now.map(e => [e, [...fin.querySelectorAll('.fn-card')].find(g => g.querySelector('.fn-no').textContent === e.dataset.no)]));
+              if (!now.length) sfx.play(is !== was ? 'win' : 'blip'); else if (!showing) show();
+            }
+          }
+        }
+      } catch (e) {}
+      asking = false;
+      if (again) { again = false; poll(); }
+    };
+    fitTags(); document.fonts?.ready.then(fitTags);
+    if (fin.querySelector('.fresh')) { sfx.play('fanfare'); fx.celebrate('jackpot'); }
+    poll();
+    setInterval(poll, 700);
   }
   // ---- 抽順序、選禮物 ----
   const cer = document.getElementById('ceremony');

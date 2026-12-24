@@ -1,0 +1,18 @@
+{# 操作示範：一支會動的手機，照真的遊戲畫面畫，一直重播。大小看外面給的 font-size（手機寬 10em、高 16em）。
+   每一步的時間在 style.css 的「操作示範」。s1／s2／s3 = 先後出現的畫面，hit = 會被按到的那一格。現場對決不用手機，沒有示範 #}
+{% macro demo(key) -%}
+{% set hand %}<svg class="gd-hand" viewBox="0 0 24 24"><path d="M6 13.5V4a2 2 0 0 1 4 0v5.2a2 2 0 0 1 4-.7 2 2 0 0 1 4 1.5 2 2 0 0 1 4 1.2V14a8 8 0 0 1-8 8h-2c-2.800 0-4.500-.860-5.990-2.340l-3.600-3.600a2 2 0 0 1 2.830-2.820z"/></svg>{% endset %}
+{% set html = {
+  'tap': '<div class="gd-ph"><b class="gd-num"></b><small>下</small><b class="gd-btn">TAP!</b></div>',
+  'reaction': '<div class="gd-ph"><b class="gd-zone s1">等…<small>先別按</small></b><b class="gd-zone s2">按！</b><b class="gd-zone s3">你贏了！</b></div>',
+  'stopwatch': '<div class="gd-ph"><small>數到 5 秒</small><div class="gd-box gd-clock"><b class="s1"></b><b class="s2">?.??</b><b class="s3">5.12</b></div><div class="gd-box"><small class="s2">心裡數 <b class="gd-num"></b></small><small class="s3">只差 0.12 秒</small></div><b class="gd-btn">STOP</b></div>',
+  'math': '<div class="gd-ph"><b class="gd-q">7 × 8 = ?</b><b class="gd-pop">+1 分</b><div class="gd-grid"><b>54</b><b class="hit">56</b><b>63</b><b>48</b></div></div>',
+  'memory': '<div class="gd-ph"><div class="gd-box"><b class="s1">記住順序</b><b class="s2">照順序按</b><b class="s3">全對！</b></div><div class="gd-grid"><b>1</b><b>3</b><b></b><b>2</b></div></div>',
+  'flash': '<div class="gd-ph"><div class="gd-th"><i>🍀</i><u></u><u></u><b class="s1">看清楚！</b><b class="s2">是哪一個？</b><b class="s3">選對了！</b></div><div class="gd-grid"><b>🌿</b><b>🍃</b><b class="hit">🍀</b><b>🌱</b><b>🌵</b><b>🌲</b></div></div>',
+  'tug': '<div class="gd-ph"><div class="gd-rope"><i></i></div><div class="gd-box"><b class="s1">全隊一起點</b><b class="s2">拉過來了！</b></div><b class="gd-btn">TAP!</b></div>',
+  'jump': '<div class="gd-ph"><div class="gd-box"><b class="s1">等…</b><b class="s2">跳！</b></div><i class="gd-jr"></i><svg class="gd-man" viewBox="0 0 20 32"><circle cx="10" cy="5" r="4.500"/><path d="M10 10v11M10 21l-4 10M10 21l4 10M10 12l-7 5M10 12l7 5"/></svg></div>',
+  'shake': '<div class="gd-ph"><div class="gd-box"><b class="s1">用力搖！</b><b class="s2">噴了！</b></div><div class="gd-bottle"><i></i><u></u></div></div>',
+  'listen': '<div class="gd-tv"><small>大螢幕</small><p>今天晚上<b><i>吃</i><i>火</i><i>鍋</i></b></p></div><div class="gd-ph"><b class="gd-in"><i>吃</i><i>火</i><i>鍋</i></b><div class="gd-keys">' ~ '<i></i>' * 12 ~ '</div><b class="gd-pop">+3 分</b></div>',
+}.get(key) %}
+{% if html %}<div class="gd gd-{{ key }}" aria-hidden="true">{{ html|safe }}{{ hand if key not in ('jump', 'shake') }}</div>{% endif %}
+{%- endmacro %}

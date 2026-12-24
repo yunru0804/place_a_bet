@@ -79,8 +79,11 @@ def to_palette(sheet: Image.Image) -> Image.Image:
     train = np.repeat(bins * 8 + 4, np.ceil(n ** .35).astype(int), axis=0).astype(np.uint8)
     pal = Image.fromarray(train.reshape(1, -1, 3), "RGB").quantize(255, method=Image.Quantize.MEDIANCUT)
     q = Image.fromarray(px.reshape(1, -1, 3), "RGB").quantize(palette=pal, dither=Image.Dither.NONE)
+    c = np.array(q.getpalette()[:765]).reshape(-1, 3)
+    i = np.array(q).reshape(-1)
+    i[i >= len(c)] = c.sum(1).argmin()                        # 第 255 色是透明，調色盤裡剛好是黑的：純黑的描邊改用最深的那色，才不會變透明
     idx = np.full(solid.shape, 255, np.uint8)
-    idx[solid] = np.array(q).reshape(-1)
+    idx[solid] = i
     out = Image.fromarray(idx, "P")
     pal = (q.getpalette() + [0] * 768)[:765] + [0, 0, 0]
     out.putpalette(pal)
@@ -152,6 +155,7 @@ def build(name: str) -> str:
     # 繩子高度：換算成「離腳底幾個身高」再存，拔河時只要知道這個就能對齊
     ropes = [rope_fraction_body(c, fh) for c in tug]
     meta = {"k": K, "rope": round(float(np.median(ropes)), 3)}
+    meta |= {x: v for x, v in json.loads(old.read_text(encoding="utf-8")).items() if x in ("fist", "face", "up")} if (old := OUT / f"{name}.json").exists() else {}      # 手動調過的不要洗掉
     (OUT / f"{name}.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
     return f"✓ {name}：每格 {fw}×{fh}，{path.stat().st_size // 1024} KB，繩子高度 {meta['rope']}（{min(ropes):.2f}～{max(ropes):.2f}）"
 

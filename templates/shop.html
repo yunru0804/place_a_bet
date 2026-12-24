@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_gift.html" import gbox, gift_sheet %}
+{% from "_icon.html" import icon %}
 {% block title %}{{ user.name }} · 商場{% endblock %}
 {% block manifest %}<link rel="manifest" href="/p/{{ user.token }}/manifest.webmanifest" crossorigin="use-credentials">{% endblock %}
 {% block body_class %}player shop-page{% if user.team %} team-{{ user.team }}{% endif %}{% endblock %}
@@ -24,7 +25,7 @@
 {% include "_fx.html" %}
 <div class="cs-top">
   <a class="cs-back" href="/p/{{ user.token }}">‹ 回首頁</a>
-  <div class="cs-title">SHOP</div>
+  <div class="cs-title">商場</div>
   <span class="cs-name">{{ user.name }}</span>
 </div>
 <div class="cs-alert" id="alert" hidden><span></span><a href="/p/{{ user.token }}">過去看看 ›</a></div>
@@ -102,7 +103,7 @@
 {# ---------------- 我的禮物 ---------------- #}
 {% if not gift and c.stage == 'shop' %}
 <section class="table-card">
-  <h2 class="question">🔒 寫好線索，才能開始購買</h2>
+  <h2 class="question">寫好線索，才能開始購買</h2>
   <p class="shop-lead">用 3 條線索介紹你準備的交換禮物，別人要花籌碼才看得到。越後面越貴，所以從模糊寫到明確。</p>
   <form method="post" action="{{ base }}/gift" class="gift-form" data-confirm="送出線索？商場開門後就不能再改。">
     {% for hint, ph in [('最模糊', '例如：冬天會想到它'), ('有點像了', '例如：放在桌上用的'), ('快猜到了', '例如：插電會發熱')] %}
@@ -171,7 +172,7 @@
 
 {% for g in gifts %}
 <dialog class="gift-dlg" id="gift-{{ g.no }}" aria-label="禮物 {{ g.no }}">
-  <form method="dialog"><button class="dlg-x" aria-label="關閉">✕</button></form>
+  <form method="dialog"><button class="dlg-x" aria-label="關閉">{{ icon('x') }}</button></form>
   {{ gbox(g.no) }}
   <h2>禮物 {{ g.no }}</h2>
   {% if g.mine %}
@@ -208,6 +209,7 @@
   </ul>
 </section>
 {% endif %}
+{% set dm_base = '/p/' ~ user.token %}{% include "_dm.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -283,7 +285,7 @@
   }
 
   // 自動更新：正在打字或看禮物時先不打斷，輪到選禮物時例外
-  const ALERT = {voting: '🎡 PK 抽籤開始了，看大螢幕！', open: '📣 主持人開盤了！', locked: '⚡ 比賽快開始了！', playing: '⚡ 比賽進行中！'};
+  const ALERT = {voting: 'PK 抽籤開始了，看大螢幕！', open: '主持人開盤了！', locked: '比賽快開始了！', playing: '比賽進行中！'};
   let dirty = false, seen;
   if (form) form.addEventListener('input', () => dirty = true);
   const check = async () => {

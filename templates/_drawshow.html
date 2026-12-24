@@ -596,7 +596,7 @@
       A.n.style.visibility = on && lit ? 'visible' : 'hidden'; B.n.style.visibility = on ? 'visible' : 'hidden';
       A.n.classList.toggle('in', !swapped && lit);
       say(t < H.opened - .2 ? '' : swapped ? (won ? `${no} 號是 ${owner} 準備的` : `${to.name} 和 ${giver.name} 交換禮物！`)
-        : won ? `${giver.name} 送給 ${to.name}` : lit ? `是 ${giver.name} 準備的！` : clueLi.length && t < H.drum - .2 ? `🔍 ${no} 號禮物的線索` : `${no} 號禮物，是誰準備的？`, won || lit);
+        : won ? `${giver.name} 送給 ${to.name}` : lit ? `是 ${giver.name} 準備的！` : clueLi.length && t < H.drum - .2 ? `${no} 號禮物的線索` : `${no} 號禮物，是誰準備的？`, won || lit);
       prev = t;
       if (t > H.end && !ended) { ended = true; done(); }
       requestAnimationFrame(frame);

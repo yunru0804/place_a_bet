@@ -1,0 +1,43 @@
+{# 大螢幕的背景音樂：檔案和出處看 static/bgm/來源.md，音量在後台（0 = 關掉）。window.bgm('名稱') 換歌，bgm(null) 停。
+   換場會整頁重新整理：同一首會從剛剛的地方接著播。瀏覽器規定大螢幕要先點過一下才會出聲 #}
+<script>
+(() => {
+  const URLS = { {%- for n in ['opening', 'lounge', 'select', 'bet', 'tug', 'jump', 'fast', 'duel', 'think', 'party', 'gifts'] %}{{ n }}: '/static/bgm/{{ n }}.ogg?v={{ asset_v('bgm/' ~ n ~ '.ogg') }}', {% endfor -%} };
+  const AC = window.AudioContext || window.webkitAudioContext, FADE = .6;
+  let ctx, out, now = null, want = null, vol = {{ bgm_volume() }};
+  const ss = {get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} }};
+  const muted = () => { try { return localStorage.getItem('sfx_off') === '1'; } catch (e) { return false; } };
+  const level = () => { if (ctx) out.gain.setTargetAtTime(muted() ? 0 : vol / 100 * .8, ctx.currentTime, .1); };
+  const at = () => (ctx.currentTime - now.t0) % now.src.buffer.duration;
+  window.bgm = async name => {
+    if (!AC || want === name) return;
+    want = name;
+    let buf = null;
+    if (name) {
+      if (!ctx) { ctx = new AC(); out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); level(); }
+      try { buf = await ctx.decodeAudioData(await (await fetch(URLS[name], {headers: {'ngrok-skip-browser-warning': '1'}})).arrayBuffer()); } catch (e) {}
+      if (want !== name) return;                             // 載入的時候又換場了
+    }
+    if (now) { now.g.gain.setTargetAtTime(0, ctx.currentTime, FADE / 3); now.src.stop(ctx.currentTime + FADE * 2); now = null; }
+    if (!buf) return;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), [was, pos] = (ss.get('bgm') || '').split(' '), from = was === name ? +pos % buf.duration : 0;
+    src.buffer = buf; src.loop = true; src.connect(g); g.connect(out);
+    g.gain.value = 0; g.gain.setTargetAtTime(1, ctx.currentTime, FADE / 3);
+    src.start(0, from);
+    now = {name, src, g, t0: ctx.currentTime - from};
+  };
+  window.bgm.volume = v => { vol = v; level(); };
+  addEventListener('pagehide', () => ss.set('bgm', now ? `${now.name} ${at()}` : ''));
+  ['click', 'keydown', 'touchend'].forEach(ev => document.addEventListener(ev, () => { if (ctx) ctx.resume(); setTimeout(level); }));      // 右下角的喇叭也管音樂
+  const games = {tug: 'tug', jump: 'jump', shake: 'fast', tap: 'fast', reaction: 'duel', stopwatch: 'duel', math: 'think', flash: 'think', memory: 'think'};
+  {% if opening or intro %}bgm('opening');
+  {% elif arena %}bgm.game = games[{{ round.game|tojson }}] || null;             // 聽廣告、聲音模仿：不播，會蓋到廣告、被手機錄進去
+  bgm({% if round.team_a and round.status == 'locked' %}'select'{% else %}bgm.game{% endif %});      // 團體賽 VS、READY：對決的音樂播到倒數才換（_pk_arena.html）
+  {% elif round and round.status == 'voting' %}bgm('select');
+  {% elif round %}bgm('bet');
+  {% elif in_ceremony %}bgm('gifts');
+  {% elif in_finale %}bgm({{ ('party' if f.stage == 'rank' else 'gifts')|tojson }});      // 頒獎 → 選禮物會自己換歌（screen.html）
+  {% else %}bgm.home = ss.get('board-show') ? 'party' : 'lounge'; bgm(bgm.home);
+  {% endif %}
+})();
+</script>

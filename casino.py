@@ -9,8 +9,10 @@ import json
 import secrets
 
 import db
+import finale
 from db import BetError
 
+CASINO_OPEN = True            # False = 關門：手機沒有入口，也不能玩。改完要重開網站
 CASINO_MIN_BET = 10
 CASINO_MAX_BET = None         # None = 沒有上限，可以 ALL IN（只受餘額限制）
 
@@ -62,6 +64,7 @@ def rules() -> dict:
 
 
 def _check_bet(conn, user_id: int, bet: int) -> None:
+    finale.check_open(conn)
     if not isinstance(bet, int) or bet < CASINO_MIN_BET:
         raise BetError(f"最少要押 {CASINO_MIN_BET} 點。")
     if CASINO_MAX_BET is not None and bet > CASINO_MAX_BET:
@@ -157,6 +160,7 @@ def hilo_guess(user_id: int, guess: str) -> dict:
     if guess not in ("hi", "lo", "same"):
         raise BetError("請選擇大、小或一樣。")
     with db.write() as conn:
+        finale.check_open(conn)
         row = _open_hilo(conn, user_id)
         if row is None:
             raise BetError("沒有進行中的牌局，請先下注。")
@@ -192,6 +196,7 @@ def hilo_guess(user_id: int, guess: str) -> dict:
 
 def hilo_cashout(user_id: int) -> dict:
     with db.write() as conn:
+        finale.check_open(conn)
         row = _open_hilo(conn, user_id)
         if row is None:
             raise BetError("沒有進行中的牌局。")
@@ -202,6 +207,13 @@ def hilo_cashout(user_id: int) -> dict:
         _hilo_close(conn, row, st, payout)
         return {"status": "cashout", "bet": row["bet"], "mult": round(st["mult"], 2), "payout": payout,
                 "card": st["card"], "balance": _balance(conn, user_id)}
+
+
+def cash_out_all(conn) -> None:
+    """結算最後得分時還沒收手的牌局：照現在的倍數收手，押的籌碼才不會不見。"""
+    for row in conn.execute("SELECT * FROM casino WHERE status = 'open'").fetchall():
+        st = json.loads(row["state"])
+        _hilo_close(conn, row, st, int(row["bet"] * st["mult"]))
 
 
 # ---------------- 紀錄與統計 ----------------

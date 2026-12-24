@@ -20,6 +20,7 @@ from db import BetError
 
 _rng = random.SystemRandom()
 
+MALL_OPEN = False           # False = 收起來：順序改看最後得分，由主持人在 /admin/finale 選（finale.py）。舊規則留著，改成 True 就回來
 DEFAULT_PRICES = {"clue1": 200, "clue2": 300, "clue3": 500, "ticket": 500}
 FREE_TICKETS = 1            # 每位參加者送的抽獎券
 MAX_TICKETS_PER_BUY = 100_000   # 只是防呆的上限，實際上受籌碼限制
@@ -42,11 +43,11 @@ def _set_meta(conn, key: str, value) -> None:
 
 
 def stage(conn) -> str:
-    return _meta(conn, "shop_stage", "shop")
+    return _meta(conn, "shop_stage", "shop") if MALL_OPEN else "shop"
 
 
 def is_open(conn) -> bool:
-    return _meta(conn, "shop_open", "0") == "1"
+    return MALL_OPEN and _meta(conn, "shop_open", "0") == "1"
 
 
 def prices(conn) -> dict:
@@ -147,6 +148,8 @@ def ceremony(conn, spoiler: bool = False, viewer: int | None = None) -> dict:
 
 def version(conn, user_id: int | None = None) -> str:
     """畫面輪詢用：有影響畫面的變動時，這個值就會變。"""
+    if not MALL_OPEN:          # 還開著舊頁面的手機會重新整理，然後被帶回首頁
+        return "closed"
     c = ceremony(conn)
     parts = [c["stage"], int(is_open(conn)), *prices(conn).values(), c["total"], len(c["picks"]),
              c["phase"], ",".join(str(p["gift_id"] or 0) for p in c["picks"]), db.get_epoch(conn)]
@@ -159,7 +162,7 @@ def entry(conn, user_id: int) -> dict:
     """玩家首頁「商場」入口要顯示的狀態。"""
     c = ceremony(conn)
     turn = c["phase"] == "choose" and c["current"]["user_id"] == user_id
-    need = my_gift(conn, user_id) is None and c["stage"] == "shop"
+    need = MALL_OPEN and my_gift(conn, user_id) is None and c["stage"] == "shop"
     give_to = next((p["name"] for p in c["picks"] if p["open"] and p["gift_id"] == user_id), None)
     return {"stage": c["stage"], "open": is_open(conn), "need_gift": need, "turn": turn, "give_to": give_to,
             "key": f"{c['stage']}:{int(is_open(conn))}:{int(turn)}:{int(need)}:{give_to or ''}"}

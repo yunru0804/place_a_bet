@@ -2,15 +2,20 @@
 {% block title %}排行榜{% endblock %}
 {% block body_class %}player board-page{% endblock %}
 {% block content %}
+{% if back %}
+<div class="cs-top">
+  <a class="cs-back" href="{{ back }}">‹ 回首頁</a>
+  <div class="cs-title">排行榜</div>
+  <span class="cs-name"></span>
+</div>
+{% else %}
 <header class="marquee">
-  <div class="bulbs top" aria-hidden="true"></div>
-  <div class="welcome">LEADERBOARD</div>
-  <h1 class="name">🏆 排行榜</h1>
-  <div class="bulbs bottom" aria-hidden="true"></div>
+  <div class="welcome">CT科大賭場</div>
+  <h1 class="name">排行榜</h1>
 </header>
-
-{% if back %}<a class="back-link" href="{{ back }}">‹ 回我的頁面</a>{% endif %}
+{% endif %}
 <div id="board">{% include "_board.html" %}</div>
+{% if back %}{% set dm_base = back %}{% set cans, can_kind = DM_GENERAL, 'board' %}{% include "_dm.html" %}{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -31,7 +36,7 @@
         if (!r.ok) return;
         const s = await r.json(), now = `${s.round}|${s.status}`;
         if (seen === undefined) seen = now;
-        if (s.my_pick || (now !== seen && (s.status === 'open' || (s.status === 'playing' && s.mine)))) location.href = {{ back|tojson }};
+        if (s.my_pick || s.my_turn || (now !== seen && (s.status === 'open' || (s.status === 'playing' && s.mine)))) location.href = {{ back|tojson }};
       } catch (e) {}
     };
     check();

@@ -1,17 +1,30 @@
 {% if round %}
   <div class="board-status">
-    <span class="badge {{ round.status }}">{{ {'voting': '🎡 抽籤中', 'open': '● 開放下注', 'locked': '🔒 停止下注', 'playing': '⚡ PK 進行中'}[round.status] }}</span>
-    <span class="board-round">ROUND {{ round.id }} · {{ round.title }}</span>
+    <span class="badge {{ round.status }}">{{ {'voting': '選手公布中', 'open': '開放下注', 'locked': '停止下注', 'playing': 'PK 進行中'}[round.status] }}</span>
+    <span class="board-round">第 {{ round.id }} 輪 · {{ round.title }}</span>
   </div>
 {% endif %}
 
-{% set tied = board|length > 1 and board[0].total == board[-1].total %}{# 大家同分（剛開始）：不發獎牌、不分名次 #}
+{% set tied = board|length > 1 and board[0].total == board[-1].total %}{# 大家同分（剛開始）：不分名次 #}
 {% if tied %}<p class="board-tied">還沒分出名次，大家都是 {{ board[0].total }} 點</p>{% endif %}
+{% if teams %}
+<h2 class="board-head">隊伍<small>每人平均</small></h2>
+<ol class="board teams">
+{% for t in teams %}
+  <li class="rank-{{ t.rank if t.rank <= 3 and not tied else 'n' }} team-{{ t.team }}">
+    <span class="rank">{{ '–' if tied else t.rank }}</span>
+    <span class="who">{{ TEAMS[t.team] }}<em>{{ t.size }} 人</em></span>
+    <span class="score">{{ t.avg }}</span>
+  </li>
+{% endfor %}
+</ol>
+<h2 class="board-head">個人</h2>
+{% endif %}
 <ol class="board">
 {% for u in board %}
   {% set out = u.balance < min_bet and u.pending == 0 %}
   <li class="rank-{{ u.rank if u.rank <= 3 and not tied else 'n' }}{{ ' out' if out else '' }}{{ ' me' if me is defined and me == u.id else '' }}">
-    <span class="rank">{% if tied %}–{% elif u.rank == 1 %}🥇{% elif u.rank == 2 %}🥈{% elif u.rank == 3 %}🥉{% else %}{{ u.rank }}{% endif %}</span>
+    <span class="rank">{{ '–' if tied else u.rank }}</span>
     <span class="who">
       {{ u.name }}{% if me is defined and me == u.id %} <em class="you">你</em>{% endif %}{% if out %}<small>出局</small>{% endif %}
       {% if u.team %}<span class="team-tag team-{{ u.team }}">{{ TEAMS[u.team] }}</span>{% endif %}

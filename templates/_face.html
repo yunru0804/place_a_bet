@@ -1,0 +1,4 @@
+{# 頭像：選角畫面和拔河的計分板共用 #}
+{# 沒設角色圖的人：剪影（tools/make_shadow.py），列是 0 待機、1 出拳、2 爆氣、3 只有火焰 #}
+{% macro shade(team) %}--sheet: url(/static/stages/shadow-{{ team }}.png?v={{ asset_v('stages/shadow-none.png') }}); --fw: 72px; --fh: 74px; --rows: 4{% endmacro %}
+{% macro face(f) %}<u><i class="sprite shaking{{ '' if f.vars else ' shade' }}" style="{{ f.vars or shade(f.team or 'none') }}; --row: {{ 6 if f.vars else 0 }}"></i></u>{% endmacro %}

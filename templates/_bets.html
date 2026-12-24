@@ -1,0 +1,23 @@
+{# 大螢幕：開放下注（後台看的是 _live.html）。畫在選角畫面的 1600×900 上，每 3 秒整塊換掉。
+   view-transition-name 是給瀏覽器認的：換內容時，同一個名字自己從「還沒下注」飛到押的那一邊。
+   data-k：跟上次不一樣的會亮一下。data-split：比例條的位置，由 screen.html 設到 #live 上，換內容時才會用推的 #}
+{% if round %}
+{% set sum = total_a + total_b %}
+{% set idle = bets|rejectattr('choice')|list %}
+<div class="bet" data-lead="{{ 'a' if total_a > total_b else 'b' if total_b > total_a }}" data-split="{{ (total_a / sum * 100)|round(2) if sum else 50 }}%" style="--d: {{ [total_a, total_b]|max|string|length }}">
+  <div class="bet-board">
+    {% if not sum %}{% from "_rule.html" import rule_lines %}{{ rule_lines(game_rule(round.game, round.setting), 'bet-rule', key=round.game) }}
+    {% else %}{% for s in 'AB' %}
+      <ul class="bet-list">
+        {% for b in bets if b.choice == s %}<li data-k="{{ b.user_id }}"><span style="view-transition-name: bet-{{ b.user_id }}; --w: {{ b.name.encode()|length / 3 }}">{{ b.name }}</span><b>{{ b.amount }}</b></li>{% endfor %}
+      </ul>
+    {% endfor %}{% endif %}
+    <p class="bet-idle">{% if idle %}<b>{{ '還沒下注' if round.status == 'open' else '沒有下注' }} {{ idle|length }} 人</b>{% for b in idle %}<span style="view-transition-name: bet-{{ b.user_id }}">{{ b.name }}</span>{% endfor %}{% else %}<b>全員下注完成</b>{% endif %}</p>
+  </div>
+  {% for s, total in (('a', total_a), ('b', total_b)) %}<div class="bet-sum bet-{{ s }}" data-k="{{ s }}"><b class="vx-t" data-t="{{ total }}">{{ total }}</b></div>{% endfor %}
+  <div class="bet-bar{{ ' twin' if opt_team.A == opt_team.B }}">
+    {% for s, count in (('A', count_a), ('B', count_b)) %}<span class="{{ 'team-' ~ opt_team[s] if opt_team[s] }}">{{ count }} 人</span>{% endfor %}
+    <b class="vx-t" data-t="VS">VS</b>
+  </div>
+</div>
+{% endif %}

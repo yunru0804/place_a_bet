@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icon.html" import icon %}
 {% block title %}{{ user.name }} · 下注{% endblock %}
 {% block manifest %}<link rel="manifest" href="/p/{{ user.token }}/manifest.webmanifest" crossorigin="use-credentials">{% endblock %}
-{% block body_class %}player has-tabbar{% if user.team %} team-{{ user.team }}{% endif %}{% endblock %}
+{% block body_class %}player has-tabbar{{ ' fin-on' if pick }}{{ ' betting' if round and round.status == 'open' and not eliminated }}{{ ' busy' if round and (my_side or (round.status == 'open' and not eliminated and not bet)) }}{% if user.team %} team-{{ user.team }}{% endif %}{% endblock %}
 {% block content %}
 {% include "_sfx.html" %}
 {% include "_fx.html" %}
@@ -10,11 +11,11 @@
 <div class="splash" id="splash" role="dialog" aria-label="歡迎畫面">
   <div class="splash-inner">
     <div class="splash-name">{{ user.name }}</div>
-    <div class="splash-title">歡迎來到 DS科大賭場</div>
+    <div class="splash-title">CT科大賭場</div>
     <div class="splash-box" id="pixel-hero" aria-hidden="true">
       {% set sheet = char_vars(user.avatar) %}
       {% if sheet %}<div class="sprite" style="{{ sheet }}; --row: 6"></div>
-      {% else %}<span class="splash-placeholder">🎰</span>{% endif %}
+      {% else %}<div class="sprite noface" style="--row: 6"></div>{% endif %}
     </div>
     <button type="button" class="splash-go" id="splash-go">點一下進場</button>
   </div>
@@ -54,70 +55,84 @@
   })();
 </script>
 
+<div class="me-bar">
 <header class="marquee">
-  <div class="bulbs top" aria-hidden="true"></div>
-  <div class="welcome">WELCOME</div>
   <h1 class="name">{{ user.name }}</h1>
-  {% if user.team %}<div class="team-flag">{{ TEAMS[user.team] }}</div>{% endif %}
-  <div class="bulbs bottom" aria-hidden="true"></div>
 </header>
 
 <section class="bank">
   <div class="coin" aria-hidden="true">$</div>
   <div class="bank-text">
-    <div class="label">我的籌碼</div>
-    <div class="points" id="points" data-value="{{ user.balance }}">{{ user.balance }}</div>
+    <div class="points" id="points" aria-label="我的籌碼" data-value="{{ user.balance }}">{{ user.balance }}</div>
   </div>
-  {% if user.pending %}
-    <div class="pending-tag">押注中<b>{{ user.pending }}</b></div>
-  {% endif %}
 </section>
+</div>
 
 {% if shop.give_to and shop.stage == 'draw' %}
-  <a class="give-note" href="/p/{{ user.token }}/shop">🎁 你準備的禮物，請交給 {{ shop.give_to }}</a>
+  <a class="give-note" href="/p/{{ user.token }}/shop">你準備的禮物，請交給 {{ shop.give_to }}</a>
 {% endif %}
 
-{% if eliminated and not round %}
+{% if pick %}{% include "_pick.html" %}
+{% elif fin %}
+  <section class="table-card state-card fin-card">
+    {% if fin.me %}<p class="fin-rank">最後名次 <b>第 {{ fin.me.rank }} 名</b><small>{{ fin.me.total }} 點</small></p>{% endif %}
+    {% if fin.none %}<h2>禮物都被選完了</h2><p>跟主持人說一聲</p>
+    {% elif fin.me and fin.me.gift %}<p>你選了</p><h2>{{ fin.me.gift.no }} 號</h2><p>{% for t in fin.me.gift.tags %}#{{ t }} {% endfor %}</p>
+    {% elif fin.me and fin.stage == 'rank' %}<h2>等一下照籌碼排隊選禮物</h2><p class="muted">輪到你的時候，直接用這支手機選</p>
+    {% elif fin.me and fin.stage == 'pick' and fin.ahead > 0 %}<h2>{{ '下一組就是你' if fin.ahead == 1 else '前面還有 %d 組' % fin.ahead }}</h2><p class="muted">先看大螢幕想好要幾號，輪到你會直接在這裡選</p>
+    {% else %}<h2>看大螢幕</h2>{% endif %}
+  </section>
+
+{% elif eliminated and not round %}
   <section class="table-card state-card">
-    <div class="gameover">GAME OVER</div>
-    <p>你的籌碼用完了<br>隊伍贏得主賽就能復活！💪</p>
+    <div class="gameover">籌碼用完了</div>
+    <p>隊伍贏得比賽就能復活</p>
   </section>
 
 {% elif not round %}
   <section class="table-card state-card">
-    <div class="dice" aria-hidden="true"><span>🎲</span><span>🎲</span></div>
-    <h2>等待開盤中</h2>
-    <p class="muted">主持人開盤後畫面會自動更新</p>
+    <div class="lobby-me" aria-hidden="true">{% from "_face.html" import shade %}<div class="sprite{{ '' if sheet else ' shade' }}" style="{{ sheet or shade(user.team or 'none') }}; --row: {{ (11 if opening else 6) if sheet else 0 }}"></div></div>
+    {% if user.team %}<div class="team-flag">{{ TEAMS[user.team] }}</div>{% endif %}
+    {% if intro and danmaku_open() %}
+    <h2>丟表情、傳彈幕</h2>
+    <p>點最下面，馬上飛上大螢幕</p>
+    <div class="dm-here" aria-hidden="true"></div>
+    {% else %}
+    <h2>{{ '遊戲還沒開始' if opening else '等主持人開始' }}</h2>
+    <p class="muted">{{ '點最下面的句子和表情，大螢幕看得到' if opening else '開始後畫面會自己換' }}</p>
+    {% endif %}
   </section>
 
 {% else %}
-  {% set badges = {'voting': '🎡 選手公布中', 'open': '● 開放下注', 'locked': (GAME_INFO[round.game][0].split(' ')[0] ~ ' 準備開賽' if is_team or is_solo else '🔒 停止下注'), 'playing': '⚡ PK 進行中'} %}
+  {% from "_rule.html" import rule_lines, clauses %}
+  {% set badges = {'voting': '選手公布中', 'open': '開放下注', 'locked': '準備開賽', 'playing': '比賽中'} %}
+  {% set r = game_rule(round.game, round.setting) %}
   <section class="table-card">
+    {# 一次只講一件事：現在要做什麼。完整規則收在遊戲名稱裡，點了才展開 #}
     <div class="round-head">
-      <span class="badge {{ round.status }}">{{ badges[round.status] }}</span>
-      <span class="round-no"><span class="pk-tag">{{ '全員' if is_solo else ('團體' if is_team else 'PK') }}</span> ROUND {{ round.id }}</span>
+      {% if my_side %}<span class="badge mine">{{ '每個人都要玩' if is_solo else '你的隊伍上場' if is_team else '輪到你上場' }}</span>
+      {%- else %}<span class="badge {{ round.status }}">{{ badges[round.status] }}</span>{% endif %}
+      <details class="rules"><summary>{{ r.title }}{% if r.short_length %} · {{ r.short_length }}{% endif %}<span>規則</span></summary>{{ rule_lines(r, tag=TAGS[round.game]) }}</details>
     </div>
-    <h2 class="question">{{ round.title }}</h2>
-    <p class="game-desc-box">{{ GAME_INFO[round.game][1] }}</p>
+    <h2 class="question">
+      {%- if round.status == 'voting' %}看大螢幕，選手馬上公布
+      {%- elif round.status == 'open' and eliminated %}這輪看比賽
+      {%- elif round.status == 'open' %}{{ '押自己多少籌碼？' if my_side else '押好了，收盤前都能改' if bet else '你押誰贏？' }}
+      {%- elif my_side %}{{ clauses(r.how) }}
+      {%- else %}{{ '看現場比賽' if round.game == 'live' else '看大螢幕' }}
+      {%- endif %}</h2>
+    {% if round.status == 'voting' %}
+      {{ rule_lines(r, 'game-desc-box', tag=TAGS[round.game], key=round.game) }}
+    {% elif round.status == 'locked' and round.game != 'live' %}
+      {{ rule_lines(r, 'game-desc-box', omit_how=my_side, tag=TAGS[round.game], key='' if my_side and is_team else round.game) }}{# 團體賽上場的人下面就是真的按鈕，不放示範 #}
+    {% endif %}
 
     {% if round.status == 'voting' %}
-      <div class="draw-wait"><span aria-hidden="true">🎡</span><b>看大螢幕！</b>馬上公布 2 位 PK 選手</div>
 
     {% else %}
-      {% if my_side %}
-        {% if is_solo %}
-          <div class="challenger">🎙 全員參加！</div>
-        {% elif is_team %}
-          {% set cheer = {'tug': '全隊一起拉！', 'jump': '全隊一起跳！', 'shake': '全隊一起搖！'} %}
-          <div class="challenger">{{ GAME_INFO[round.game][0].split(' ')[0] }} 你的隊伍上場！{{ cheer.get(round.game, '全隊一起上！') }}</div>
-        {% else %}
-          <div class="challenger">🔥 你被抽中了，上場 PK！{% if round.status == 'open' %}<small>你只能押自己</small>{% endif %}</div>
-        {% endif %}
-      {% endif %}
-
       {% set opt_team = {'A': pk_a.team if pk_a else None, 'B': pk_b.team if pk_b else None} %}
 
-      {% if bet %}
+      {% if bet and (round.status != 'open' or eliminated) %}
         <div class="ticket">
           <div class="ticket-label">我的注單</div>
           <div class="ticket-body">
@@ -130,7 +145,7 @@
       {% endif %}
 
       {% if round.status == 'open' and eliminated %}
-        <p class="muted center-text">籌碼不足，這輪只能觀戰 👀</p>
+        <p class="muted center-text">籌碼不足，這輪只能觀戰</p>
       {% elif round.status == 'open' %}
         <form method="post" action="/p/{{ user.token }}/bet" id="betform">
           <div class="choices" id="choices">
@@ -154,8 +169,12 @@
 
           <div class="pot">
             <label for="amount" class="pot-label">押注籌碼 <small>{{ min_bet }} ~ {{ max_bet }}</small></label>
-            <input id="amount" name="amount" type="number" min="{{ min_bet }}" max="{{ max_bet }}" step="1"
-                   inputmode="numeric" value="{{ bet.amount if bet else 0 }}">
+            <div class="pot-row">
+              <button type="button" class="ghost" id="clear">清除</button>
+              <input id="amount" name="amount" type="number" min="{{ min_bet }}" max="{{ max_bet }}" step="1"
+                     inputmode="numeric" value="{{ bet.amount if bet else 0 }}">
+              <button type="button" class="allin" id="allin">ALL IN</button>
+            </div>
           </div>
 
           <div class="chips">
@@ -164,13 +183,8 @@
             <button type="button" class="chip c100" data-add="100"><span>100</span></button>
             <button type="button" class="chip c500" data-add="500"><span>500</span></button>
           </div>
-          <div class="chip-tools">
-            <button type="button" class="ghost" id="clear">清除</button>
-            <button type="button" class="allin" id="allin">ALL IN 🔥</button>
-          </div>
 
           <button type="submit" class="gold-btn" id="submit">確認下注</button>
-          <p class="hint">最少押 {{ min_bet }} 點，開盤期間可以隨時修改</p>
         </form>
 
       {% elif round.game == 'live' %}
@@ -178,7 +192,7 @@
           <div class="live-name {{ 'team-bg team-' ~ pk_a.team if pk_a and pk_a.team else 'side-a-bg' }}">{{ round.option_a }}</div>
           <div class="vs">VS</div>
           <div class="live-name {{ 'team-bg team-' ~ pk_b.team if pk_b and pk_b.team else 'side-b-bg' }}">{{ round.option_b }}</div>
-          <p class="muted">{{ '上場吧！💪' if my_side else '現場對決中，等待主持人公布結果…' }}</p>
+          <p class="muted">{{ r.head }} · {{ r.win }}</p>
         </div>
 
       {% else %}
@@ -190,14 +204,19 @@
 {% endif %}
 
 <nav class="tabbar">
-  <a href="/p/{{ user.token }}/leaderboard"><span aria-hidden="true">🏆</span>排行榜</a>
-  <a href="/p/{{ user.token }}/casino"><span aria-hidden="true">🎰</span>娛樂城</a>
-  <a href="/p/{{ user.token }}/shop"{% if shop.turn or shop.need_gift %} class="hot"{% endif %}><span aria-hidden="true">🛒</span>商場</a>
-  <button type="button" id="history-open"><span aria-hidden="true">📊</span>戰績</button>
+  <a href="/p/{{ user.token }}/leaderboard">{{ icon('trophy') }}排行榜</a>
+  {% if casino_open and not fin %}<a href="/p/{{ user.token }}/casino">{{ icon('spade') }}娛樂城</a>{% endif %}
+  {% if mall_open %}<a href="/p/{{ user.token }}/shop"{% if shop.turn or shop.need_gift %} class="hot"{% endif %}>{{ icon('bag') }}商場</a>{% endif %}
+  <button type="button" id="history-open">{{ icon('scroll') }}戰績</button>
 </nav>
 
+{% if round and round.status in ('open', 'locked', 'playing') and round.game not in SOLO_GAMES and not my_side %}{# 要上場的人不用選丟給誰，少一排 #}
+  {% set dm_to = [('A', round.option_a, pk_a), ('B', round.option_b, pk_b)] %}{% set dm_aim = bet.choice if bet else my_side %}
+{% endif %}
+{% set dm_base = '/p/' ~ user.token %}{% include "_dm.html" %}
+
 <dialog class="history-dlg" id="history-dlg" aria-labelledby="history-title">
-  <button type="button" class="dlg-x" aria-label="關閉">✕</button>
+  <button type="button" class="dlg-x" aria-label="關閉">{{ icon('x') }}</button>
   <h2 id="history-title">戰績</h2>
   {% if history %}
   <div class="history">
@@ -205,7 +224,7 @@
   {% for h in history %}
     <li>
     {% if h.kind == 'award' %}
-      <span class="h-round">{{ '🏆' if h.delta > 0 else '⚠️' }}</span>
+      <span class="h-round">{{ icon('trophy' if h.delta > 0 else 'minus') }}</span>
       <span class="h-title">{{ h.title }}<small>{{ h.at[11:16] }}</small></span>
       <span class="h-res {{ 'win' if h.delta > 0 else 'lose' }}">{{ '+' if h.delta > 0 }}{{ h.delta }}</span>
     {% else %}
@@ -239,22 +258,18 @@
        data-all="{{ history | map(attribute='key') | join(',') }}">
     <div class="result-card">
       {% if h.kind == 'award' %}
-        <div class="result-emoji">{{ '🏆' if h.delta > 0 else '⚠️' }}</div>
         <div class="result-title {{ kind }}">{{ h.title }}</div>
         <div class="result-amt {{ kind }}">{{ '+' if h.delta > 0 }}{{ h.delta }}</div>
-        <div class="result-sub">{{ '點數已入帳！' if h.delta > 0 else '點數已扣除' }}</div>
+        <div class="result-sub">{{ '點數已入帳' if h.delta > 0 else '點數已扣除' }}</div>
       {% elif h.status == 'void' %}
-        <div class="result-emoji">↩️</div>
         <div class="result-title">本輪作廢</div>
         <div class="result-sub">{{ h.amount }} 點已退還</div>
       {% elif h.choice == h.result %}
-        <div class="result-emoji">🎉</div>
-        <div class="result-title win">你贏了！</div>
+        <div class="result-title win">你贏了</div>
         <div class="result-amt win">+{{ h.amount }}</div>
         <div class="result-sub">{{ h.option_a if h.result == 'A' else h.option_b }} 獲勝</div>
       {% else %}
-        <div class="result-emoji">💸</div>
-        <div class="result-title lose">差一點…</div>
+        <div class="result-title lose">差一點</div>
         <div class="result-amt lose">-{{ h.amount }}</div>
         <div class="result-sub">{{ h.option_a if h.result == 'A' else h.option_b }} 獲勝</div>
       {% endif %}
@@ -325,10 +340,15 @@
     const submit = document.getElementById('submit');
     const shake = el => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
     const min = +amt.min;
+    const placed = {{ ({'choice': bet.choice, 'amount': bet.amount} if bet else None)|tojson }};
+    // 按鈕直接寫下一步要做什麼
     const refresh = () => {
-      const v = +amt.value || 0;
-      submit.textContent = v >= min ? `確認下注 ${v}` : `最少押 ${min} 點`;
-      submit.disabled = v < min;
+      const v = +amt.value || 0, on = form.querySelector('input[name=choice]:checked');
+      const what = on && `${on.closest('.choice').querySelector('em').textContent} ${v}`;
+      const same = placed && on && placed.choice === on.value && placed.amount === v;
+      submit.textContent = !on ? '先點上面一位選手' : !v ? '再點籌碼，決定押多少' : v < min ? `最少押 ${min} 點` : same ? `已押 ${what}` : `${placed ? '改押' : '押'} ${what}`;
+      submit.disabled = !on || v < min || same;
+      submit.classList.toggle('done', !!same);
     };
     const setAmt = v => {
       if (v > max) { v = max; shake(amt); }
@@ -343,28 +363,24 @@
     }));
     document.getElementById('clear').onclick = () => setAmt(0);
     document.getElementById('allin').onclick = () => setAmt(max);
-    amt.addEventListener('input', refresh);
-    form.addEventListener('submit', e => {
-      if (!form.querySelector('input[name=choice]:checked')) {
-        e.preventDefault();
-        shake(document.getElementById('choices'));
-      }
-    });
+    form.addEventListener('input', refresh);
     refresh();
   }
 
   // ---- 主持人開盤 / 關盤 / 結算時自動更新 ----
-  const initial = {{ {"round": round.id if round else None, "status": round.status if round else None, "epoch": epoch, "adj": adj, "team": user.team, "shop": shop.key} | tojson }};
+  const initial = {{ {"round": round.id if round else None, "status": round.status if round else None, "epoch": epoch, "adj": adj, "team": user.team, "shop": shop.key, "finale": fin_v, "opening": opening, "intro": intro} | tojson }};
   setInterval(async () => {
     if (window.pkLive) return;
     try {
       const r = await fetch(location.pathname + '/state', {cache: 'no-store'});
       if (!r.ok) return;
       const s = await r.json();
+      document.getElementById('dm-bar').hidden = !s.danmaku;
       if (s.my_pick) { location.href = location.pathname + '/shop'; return; }     // 抽到我了：直接跳去選號碼
-      if (['round', 'status', 'epoch', 'adj', 'team', 'shop'].some(k => s[k] !== initial[k])) location.replace(location.pathname);
+      if (initial.opening && !s.opening && !s.round) { window.pkLive = true; fx.celebrate('big'); setTimeout(() => location.replace(location.pathname), 2600); return; }     // 主持人按了 GAME START
+      if (['round', 'status', 'epoch', 'adj', 'team', 'shop', 'finale', 'opening', 'intro'].some(k => s[k] !== initial[k])) location.replace(location.pathname);
     } catch (e) {}
-  }, 3000);
+  }, {{ 1000 if fin and fin.stage in ('rank', 'pick') else 3000 }});      // 選禮物時換人快，問勤一點
 })();
 </script>
 {% endblock %}

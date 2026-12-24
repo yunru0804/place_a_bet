@@ -1,0 +1,51 @@
+{# 大螢幕：最後得分 → 照籌碼排隊選禮物 → 總表（finale.py）。整塊由 /admin/screen/finale 換掉。禮物是什麼由主持人現場揭曉。 #}
+{% from "_gift.html" import gbox %}
+{% macro who(u, row=6) %}{% set v = char_vars(u.avatar) %}<span class="sprite{{ '' if v else ' noface' }}" style="{{ v }}; --row: {{ row }}"></span>{% endmacro %}
+{% macro tag(u) %}<b class="fn-who{{ ' team-' ~ u.team if u.team }}">{{ u.name }}</b>{% endmacro %}
+{% if f.stage == 'rank' %}
+<div class="scr-board fn-final{{ ' fresh' if fresh }}">
+  <h2>最後得分</h2>
+  {% set board = f.ranks %}{% set min_bet = 0 %}
+  <div class="fn-board">{% include "_scrboard.html" %}</div>
+</div>
+{% elif f.stage == 'table' %}
+{% set got = f.ranks|selectattr('gift')|list %}
+<div class="fn-table" style="--half: {{ ((got|length) / 2)|round(0, 'ceil')|int }}">
+  <h2>禮物都有新主人了！</h2>
+  <ol>
+    {% for r in got %}
+    <li>{{ tag(r) }}{{ gbox(r.gift.no) }}<b class="fn-no">{{ r.gift.no }}</b><span class="fn-what">{% for t in r.gift.tags %}#{{ t }} {% endfor %}</span><span class="fn-price">${{ '{:,}'.format(r.gift.price) }}</span></li>
+    {% endfor %}
+  </ol>
+</div>
+{% elif f.now %}
+{% set k = f.now|length %}{% set cols = [k, 2 if k <= 4 else 3]|min %}{% set n = f.gifts|length %}
+<div class="fn">
+  <div class="fn-now">
+    <p class="fn-rank">第 <b>{{ f.now[0].rank }}</b> 名{% if f.now|rejectattr('gift')|list|length == 0 %}<small class="fn-ok">選好了！</small>{% elif k > 1 %}<small>同分，用搶的</small>{% endif %}</p>
+    <div class="fn-group{{ ' many' if k > 9 }}" style="--cols: {{ cols }}; --tall: {{ (k / cols)|round(0, 'ceil')|int }}">
+      {# 還沒選的正面站著等，選好的歡呼（7）。不要用思考（8）：頭上會冒問號，看起來像還沒選 #}
+      {% for r in f.now %}<div data-id="{{ r.id }}" data-no="{{ r.gift.no if r.gift }}"><div class="fn-char">{{ who(r, 7 if r.gift else 6) }}</div>{{ tag(r) }}
+        {%- if r.gift %}<b class="fn-ask got">{{ gbox(r.gift.no) }}{{ r.gift.no }} 號</b>{% else %}<b class="fn-ask">{{ '沒禮物了' if not f.left else '選擇中…' if not f.race else '搶！' if f.opened else '準備搶' }}</b>{% endif %}</div>{% endfor %}
+    </div>
+  </div>
+  {# 這一組都選完：只放大他們選到的，留到主持人按下一組（現場要問「這是誰送的？」）。超過 6 份放大也塞不下，照原本的清單 #}
+  {% set here = f.now|selectattr('gift')|map(attribute='id')|list %}{% set c = here|length %}
+  {% set only = 0 < c <= 6 and (c == k or not f.left) %}
+  <div class="fn-grid{{ ' only' if only }}" style="--m: {{ {1: 1.4, 2: 2}.get(c, 3) }}; --cols: {{ {1: 1, 2: 2, 4: 2}.get(c, 3) if only else 3 if n <= 6 else 4 if n <= 8 else 5 if n <= 15 else 6 }}">
+    {% for g in f.gifts if not only or g.user_id in here %}
+    <div class="fn-card{{ ' taken' if g.taker }}{{ ' here' if g.user_id in here }}">
+      <div class="fn-top">{{ gbox(g.no) }}<div><b class="fn-no">{{ g.no }}</b><span class="fn-price">${{ '{:,}'.format(g.price) }}</span></div></div>
+      {% if g.taker %}<div class="fn-out">{{ tag(g.taker) }}</div>{% endif %}
+      <div class="fn-tags">{% for t in g.tags %}<i>#{{ t }}</i>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <ol class="fn-order">
+    {% for g in f.groups %}
+    <li class="{{ 'now' if loop.index0 == f.turn else 'past' if loop.index0 < f.turn }}" style="--n: {{ g|length }}"><i class="fn-pos">{{ g[0].rank }}</i>
+      {% for r in g %}<span><span class="sb-face{{ ' team-' ~ r.team if r.team }}">{{ who(r) }}</span><b>{{ r.name }}</b></span>{% endfor %}</li>
+    {% endfor %}
+  </ol>
+</div>
+{% endif %}

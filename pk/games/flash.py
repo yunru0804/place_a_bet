@@ -29,8 +29,11 @@ EMOJI_GROUPS = [[c for c in g if not _ud.category(c).startswith("M")] for g in E
 class FlashGame(BaseGame):
     """閃現辨識：窗簾打開瞬間有 emoji 飛過，從很像的選項中選出剛剛那個。"""
     key = "flash"
-    title = "🎭 閃現辨識"
-    description = "窗簾打開瞬間有 emoji 飛過，從很像的選項中選出剛剛那個！越來越快、窗簾開口越來越小，答對多的贏（同分比作答速度）"
+    title = "閃現辨識"
+    tag = "眼力"
+    LENGTH_FMT = "共 {} 回合"
+    how = "看清飛過的圖案，從 6 個裡選出它"
+    win = "選對最多的贏，一樣多就比誰快"
     order = 60
     ROUNDS = 10
     SETTING = {"attr": "ROUNDS", "label": "回合數", "fmt": "{} 回合", "default": 10, "min": 3, "max": 20}
@@ -57,6 +60,10 @@ class FlashGame(BaseGame):
         p[k] = {big: `${s.points[k]} 分`, sub};
       }
       return p;
+    },
+    round(s) {                                           // 答對就算贏，兩個人都對就都贏（各得 1 分）
+      if (s.phase !== 'reveal') return null;
+      return Object.fromEntries(['A', 'B'].map(k => { const p = s.picks[k], ok = !!p && p.i === s.answer; return [k, [ok, ok ? `${sec(p.ms)} 秒` : p ? '選錯' : '沒作答']]; }));
     },
     render(s) {
       if (!$('theater')) {
@@ -88,7 +95,7 @@ class FlashGame(BaseGame):
           setTimeout(() => { th.classList.remove('open'); fly.textContent = ''; }, s.curtain_ms + s.flight_ms);
         }, Math.max(0, openAt));
       }
-      if (s.phase === 'countdown') $('tmsg').textContent = '👀 盯緊窗簾！';
+      if (s.phase === 'countdown') $('tmsg').textContent = '盯緊窗簾！';
       if ((s.phase === 'answer' || s.phase === 'reveal') && (changed('phase', 'round_no') || !opts.children.length)) {
         if (s.phase === 'answer') optsAt = recvAt;
         $('tmsg').textContent = s.phase === 'answer' ? '剛剛飛過的是？' : '';

@@ -14,6 +14,7 @@ class Hub:
         self.clients: dict = {}
         self.game: BaseGame | None = None
         self._task: asyncio.Task | None = None
+        self.versus: dict | None = None       # 後台正在選的團體賽隊伍，大螢幕同步顯示
 
     async def send(self, ws, msg: dict) -> None:
         try:
@@ -37,13 +38,18 @@ class Hub:
 
     def handle(self, user_id: int | None, raw: str) -> None:
         g = self.game
-        if g is None or user_id not in g.sides:
+        if g is None or (user_id is not None and user_id not in g.sides):
             return
         try:
             data = json.loads(raw)
         except ValueError:
             return
-        if isinstance(data, dict):
+        if isinstance(data, dict) and user_id is None:       # 大螢幕（管理員的連線）
+            g.screen(data)
+        elif isinstance(data, dict):
+            if data.get("a") == "ready":                      # 手機載入好了（開賽前等大家的時候）
+                g.loaded.add(user_id)
+                return g.mark()
             g.uid = user_id
             # PK：比賽中選手送來的每個操作都算一次動作（團體賽在各遊戲裡自己算有效的）
             # PK 遊戲的階段名稱各不相同（question、go、run、input…），倒數和結束以外都算比賽中

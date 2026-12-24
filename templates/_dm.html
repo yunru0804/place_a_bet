@@ -1,0 +1,132 @@
+{# 送到大螢幕的表情和彈幕：玩家每一頁最下面都有，正在比賽的人整排收起來（style.css 的 .pk-player）。
+   需要：dm_base（玩家的網址，/p/<token>）。
+   cans、can_kind：這款遊戲的罐頭彈幕和現在放哪一組（app.py 的 _cans）；比賽一結束，_pk_arena.html 用 dmCans() 換一組
+   有兩邊在比的時候另外給 dm_to（[(A／B, 名字, 選手或隊伍)]）、dm_aim（一開始丟給誰）、round：先點人，再點表情 #}
+{% from "_icon.html" import icon %}{% from "_face.html" import face %}
+{% include "_fly.html" %}
+<div class="dm-bar" id="dm-bar"{% if not danmaku_open() %} hidden{% endif %}>
+  <div class="dm-cans" id="dm-cans" role="group" aria-label="一點就送的彈幕" hidden></div>
+  {% if dm_to %}
+    <div class="dm-to" id="dm-to" role="group" aria-label="表情丟給誰" data-round="{{ round.id }}" data-aim="{{ dm_aim or '' }}"><span></span>
+      {% for s, name, p in dm_to %}<button type="button" data-to="{{ s }}" class="{{ 'team-' ~ p.team if p and p.team }}">{% if p and not round.team_a %}{{ face({'vars': char_vars(p.avatar), 'team': p.team}) }}{% endif %}<b>{{ name }}</b></button>{% endfor %}
+    </div>
+  {% else %}<p id="dm-tip">點表情，飛上大螢幕</p>{# 點過一次就不再出現 #}{% endif %}
+  {% for e in EMOJI %}<button type="button" data-e="{{ loop.index0 }}" aria-label="送 {{ e }} 到大螢幕">{{ e }}</button>{% endfor %}
+  <button type="button" id="dm-open">{{ icon('chat') }}打字</button>
+</div>
+
+<dialog class="history-dlg dm-dlg" id="dm-dlg" aria-labelledby="dm-title">
+  <button type="button" class="dlg-x" aria-label="關閉">{{ icon('x') }}</button>
+  <h2 id="dm-title">送彈幕到大螢幕</h2>
+  <form id="dm-form">
+    <input name="text" maxlength="24" required autocomplete="off" enterkeyhint="send" placeholder="想說什麼？" aria-label="彈幕內容">
+    <label class="check"><input type="checkbox" name="anon" value="1" checked> 匿名，不顯示我的名字</label>
+    <button type="submit" class="gold-btn">送出</button>
+    <p id="dm-note" role="status"></p>
+  </form>
+</dialog>
+<script>
+(() => {
+  const URL_ = {{ (dm_base ~ '/danmaku')|tojson }}, $ = id => document.getElementById(id);
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const bar = $('dm-bar'), dlg = $('dm-dlg'), form = $('dm-form'), note = $('dm-note');
+
+  // 表情：點了就送，手機上也往上飄一個。連點的先收集起來，0.4 秒送一次
+  const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches, tip = $('dm-tip');
+  if (tip) tip.hidden = get('dm_used') === '1';
+
+  // 罐頭彈幕：點了直接送，匿不匿名跟打字那邊一樣。送完要等 DM_GAP 秒（1 秒），整排先變暗
+  const CANS = {{ (cans or {})|tojson }}, can = $('dm-cans');
+  window.dmCans = kind => {
+    const rows = [document.createElement('div'), document.createElement('div')], list = CANS[kind] || [];      // 兩排各排各的，不對齊
+    list.forEach((t, i) => rows[i % 2].append(Object.assign(document.createElement('button'), {type: 'button', textContent: t})));
+    can.replaceChildren(...rows); can.hidden = !list.length; can.scrollLeft = 0;
+    if (tip && !can.hidden) tip.hidden = true;
+  };
+  dmCans({{ (can_kind or '')|tojson }});
+  can.addEventListener('click', async e => {
+    const b = e.target.closest('button');
+    if (!b || can.classList.contains('cool')) return;
+    const text = b.textContent;
+    can.classList.add('cool'); b.classList.add('on'); b.style.minWidth = b.offsetWidth + 'px';      // 換字時寬度不變，旁邊的才不會跳
+    if (navigator.vibrate) navigator.vibrate(8);
+    let ok = false, say = '等一下再按';
+    try {
+      ok = (await fetch(URL_, {method: 'POST', body: new URLSearchParams({text, anon: get('dm_named') === '1' ? '' : '1'})})).ok;
+    } catch (err) { say = '沒送出去'; }
+    b.textContent = ok ? '送出了' : say;
+    setTimeout(() => { b.textContent = text; b.classList.remove('on'); b.style.minWidth = ''; can.classList.remove('cool'); }, 1000);
+  });
+
+  let taps = '', timer = 0, aim = '';
+  const flush = async () => {
+    clearTimeout(timer); timer = 0;
+    if (!taps) return;
+    const body = new URLSearchParams({e: taps, to: aim});
+    taps = '';
+    try { if ((await fetch(URL_ + '/emoji', {method: 'POST', body})).status === 403) bar.hidden = true; } catch (err) {}
+  };
+
+  // 丟給誰：點下面的名字、比分框，或下注時點選手，都算選他。換場重新整理也記得
+  // card：表情飛去哪。選手卡或比分框被表情列蓋住就飛到下面的名字
+  const to = $('dm-to'), card = s => [document.querySelector(`#choices input[value="${s}"]`)?.closest('label'), $('panel-' + s)]
+    .find(e => e && e.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top) || to.querySelector(`[data-to="${s}"]`);
+  if (to) {
+    const pick = s => {
+      flush();
+      aim = s; set('dm_aim', s && to.dataset.round + s);
+      to.firstElementChild.textContent = s ? '表情丟給' : '丟給誰？';
+      to.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.to === s));
+    };
+    const kept = get('dm_aim') || '';
+    pick(kept.slice(0, -1) === to.dataset.round ? kept.slice(-1) : to.dataset.aim);
+    to.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.to); });
+    $('choices')?.addEventListener('change', e => pick(e.target.value));
+    for (const s of 'AB') $('panel-' + s)?.addEventListener('click', () => pick(s));
+  }
+  addEventListener('pagehide', () => { if (taps) navigator.sendBeacon(URL_ + '/emoji', new URLSearchParams({e: taps, to: aim})); taps = ''; });      // 剛點完就換頁（按了下注）也要送到
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('[data-e]');
+    if (!b) return;
+    b.animate([{transform: 'scale(1.35)'}, {transform: 'none'}], {duration: 200, easing: 'ease-out'});
+    if (!CALM) {
+      const f = document.createElement('i'), r = b.getBoundingClientRect();
+      f.className = 'dm-fly'; f.textContent = b.textContent;
+      f.style.left = r.left + r.width / 2 + 'px'; f.style.top = r.top + 'px';
+      document.body.append(f);
+      const goal = aim && card(aim), g = goal && goal.getBoundingClientRect();
+      if (g) {                                       // 飛到那個人身上，他晃一下
+        const x = g.left + g.width / 2 - r.left - r.width / 2 + Math.random() * 50 - 25, y = g.top + g.height / 2 - r.top - r.height / 2;
+        f.animate([{transform: 'translate(-50%, 0)'}, {transform: `translate(calc(-50% + ${x}px), ${y}px) scale(1.5)`, opacity: 1, offset: .75}, {transform: `translate(calc(-50% + ${x}px), ${y}px) scale(2)`, opacity: 0}], {duration: 520, easing: 'ease-out'}).onfinish = () => f.remove();
+        goal.animate([{transform: 'none'}, {transform: 'scale(1.04) rotate(-1.5deg)'}, {transform: 'none'}], {duration: 200, delay: 330});
+      } else f.animate([{transform: 'translate(-50%, 0)', opacity: 1}, {transform: `translate(calc(-50% + ${Math.random() * 60 - 30}px), -150px) scale(1.5)`, opacity: 0}], {duration: 800, easing: 'ease-out'}).onfinish = () => f.remove();
+    }
+    if (tip && !tip.hidden) { tip.hidden = true; set('dm_used', '1'); }
+    if (navigator.vibrate) navigator.vibrate(8);
+    taps += b.dataset.e;
+    timer = timer || setTimeout(flush, 400);
+  });
+
+  const open = () => { note.textContent = ''; dlg.showModal(); set('dm_open', '1'); form.text.focus(); };
+  $('dm-open').onclick = open;
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('.dlg-x')) dlg.close(); });
+  dlg.addEventListener('close', () => set('dm_open', ''));
+  form.text.value = get('dm_draft') || '';
+  form.anon.checked = get('dm_named') !== '1';      // 預設匿名，自己取消過才帶名字
+  form.text.addEventListener('input', () => set('dm_draft', form.text.value));
+  form.anon.addEventListener('change', () => set('dm_named', form.anon.checked ? '0' : '1'));
+  if (get('dm_open') && form.text.value && !bar.hidden) open();      // 打到一半遇到換場，頁面會重新整理：字留著，框也再打開
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    try {
+      const r = await fetch(URL_, {method: 'POST', body: new FormData(form)}), d = await r.json();
+      note.textContent = d.error || '送出了，看大螢幕！';
+      if (r.ok) { form.text.value = ''; set('dm_draft', ''); }
+    } catch (err) { note.textContent = '沒送出去，請再按一次。'; }
+    btn.disabled = false; form.text.focus();
+  });
+})();
+</script>

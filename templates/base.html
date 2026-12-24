@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="{% block app_title %}DS科大賭場{% endblock %}">
+  <meta name="apple-mobile-web-app-title" content="{% block app_title %}CT科大賭場{% endblock %}">
   {% block manifest %}{% endblock %}
   <title>{% block title %}下注{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,12 +28,17 @@
   // 像素角色的圖：頁面上用到誰才抓誰，每張只抓一次（瀏覽器會留著）。
   // 用 fetch 是為了帶 ngrok 的 header，直接寫 url() 會被 ngrok 免費版的警告頁攔下（付費版沒有警告頁，也照常運作）。
   (() => {
-    const ids = new Set();
+    const ids = new Set(), box = window.caches ? caches.open('chars') : null;      // 存在瀏覽器裡：換頁不用再下載，人物馬上出現。換了圖代號會變，不會拿到舊的
     document.querySelectorAll('[style*="--ch-"]').forEach(e => ids.add(e.getAttribute('style').match(/--ch-(\w+)/)[1]));
     ids.forEach(async id => {
       let url = `/char/${id}.png`;
       try {
-        const r = await fetch(url, {headers: {'ngrok-skip-browser-warning': '1'}});
+        const c = await box;
+        let r = c && await c.match(url);
+        if (!r) {
+          r = await fetch(url, {headers: {'ngrok-skip-browser-warning': '1'}});
+          if (c && r.ok) c.put(url, r.clone()).catch(() => {});
+        }
         if (r.ok) url = URL.createObjectURL(await r.blob());
       } catch (e) {}
       document.documentElement.style.setProperty('--ch-' + id, `url("${url}")`);
