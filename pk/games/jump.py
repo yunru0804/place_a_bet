@@ -1,4 +1,4 @@
-"""團體跳繩：跟上繩拍點跳，連續與全員齊跳有加成。"""
+"""團體跳繩：跟上繩拍點跳，連續跳過、同一拍一起跳過都有加成。"""
 
 from pk.base import TeamGame, winner
 
@@ -7,15 +7,14 @@ class JumpGame(TeamGame):
     """兩隊全員一起跳繩。繩子有節奏地轉，畫面提示「跳！」時按一下。
     跳過：個人連跳越高分（1→2→3…最高 COMBO_CAP）。
     漏跳或太早按：連跳歸零。
-    同一拍全隊都跳過：齊跳加成，連續齊跳再加乘。
+    同一拍越多隊友一起跳過：加越多分。
     分數依人數平均，人少不吃虧。時間到分數高的贏。"""
 
     key = "jump"
-    title = "🤸 跳繩"
-    description = (
-        "拿著手機跟上繩拍一起跳（往上一頓就算跳，也可以按按鈕）！跳過就得分，連續跳過連跳加成；"
-        "全隊同一拍都跳過再加齊跳分。時間到比總分，人少不吃虧。勝隊每人 +1000 點。"
-    )
+    title = "跳繩"
+    LENGTH_FMT = "1 局 {} 秒"
+    how = "拿著手機，看到「跳！」就往上跳"
+    win = "平均分數高的隊贏，連續跳過加更多分"
     order = 20
     DURATION = 20.0
     SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 20, "min": 10, "max": 120}
@@ -26,7 +25,7 @@ class JumpGame(TeamGame):
     LATE = 0.13            # 繩子到腳下之後這麼多秒內還算跳過
     GRACE = 0.3            # 一拍結束後再等這麼久，收網路比較慢的手機（要比下一拍的判定開始早）
     COMBO_CAP = 5
-    TOGETHER = 4           # 齊跳基礎分（再乘連續齊跳次數，最後除人數）
+    TOGETHER = 8           # 每一拍的齊跳分：乘上「跳過的人占全隊幾成」的平方。不看連續次數，人多的隊才不會吃虧
     CLIENT_JS = r"""
   const jmDone = {};                     // 第幾拍 → 'ok' | 'early'
   let jmOn = false, jmDenied = false, jmShown = null, jmCued = 0, jmTried = 0;
@@ -40,7 +39,6 @@ class JumpGame(TeamGame):
     jmShown = key;
     $('jr').classList.toggle('go', on);
     $('jr').classList.toggle('wait', !on);
-    if ($('jrkid')) $('jrkid').textContent = on ? '🤸' : '🧍';
     const hint = $('jrhint'), b = $('jrbtn');
     if (side && used) hint.textContent = used === 'ok' ? '跳過！等下一拍' : '太早了！等「跳！」再跳';
     else hint.textContent = on ? (jmOn ? '跳！（往上一頓）' : '跳！') : '等繩子過來…';
@@ -139,7 +137,7 @@ class JumpGame(TeamGame):
           '<div class="jr" id="jr">' +
             '<span class="jr-handle jh-l"></span><span class="jr-handle jh-r"></span>' +
             '<div class="jr-rope" id="jrarc"></div>' +
-            '<div class="jr-kid" id="jrkid">🧍</div>' +
+            '<div class="jr-kid" id="jrkid"><div class="sprite noface"></div></div>' +
             '<div class="jr-floor"></div>' +
           '</div>' +
           '<div class="jr-hint" id="jrhint"></div>' +
@@ -284,12 +282,9 @@ class JumpGame(TeamGame):
             if uid not in jumped:
                 self.combo_user[uid] = 0
         for side in "AB":
-            members = [u for u, s in self.sides.items() if s == side]
-            if members and all(u in jumped for u in members):
-                self.together[side] += 1
-                self._add(side, self.TOGETHER * self.together[side] * len(members))
-            else:
-                self.together[side] = 0
+            n, hit = self.size[side], sum(self.sides[u] == side for u in jumped)
+            self.together[side] = self.together[side] + 1 if hit == n else 0      # 連續幾拍全隊都跳過：只用來喊「齊跳」
+            self.score[side] += self.TOGETHER * (hit / n) ** 2
         self.dirty = True
 
     async def run(self):

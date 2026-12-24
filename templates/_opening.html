@@ -1,0 +1,59 @@
+{# 大螢幕：開場。大家在台上動，手機已經可以傳彈幕、丟表情；後台按 GAME START → 特效 → 布幕關上 → 換成排行榜。
+   需要：fighters（名單）、TEAMS；布幕（curtain）、連線在 screen.html #}
+{% from "_face.html" import shade %}
+<section class="op" id="op">
+  <h1 class="op-sign"><i></i>CT科大賭場</h1>
+  <p class="op-start" id="op-start">GAME START</p>
+  <ol class="op-cast">
+    {% for t in TEAMS|list + [none] %}{% set members = fighters|selectattr('team', 'equalto', t)|list %}
+      {% if members %}<li class="{{ 'team-' ~ t if t }}">
+        {% for f in members %}<div class="op-one"><div class="sprite{{ '' if f.vars else ' shade' }}" style="{{ f.vars or shade(f.team or 'none') }}; --row: {{ 6 if f.vars else 0 }}"></div><b>{{ f.name }}</b></div>{% endfor %}
+      </li>{% endif %}
+    {% endfor %}
+  </ol>
+</section>
+<script>
+(() => {
+  const op = document.getElementById('op'), go = document.getElementById('op-start');
+  const cast = [...op.querySelectorAll('.op-one')].map(one => ({one, e: one.querySelector('.sprite'), t: 0}));
+  const pick = a => a[Math.floor(Math.random() * a.length)], wait = ms => new Promise(r => setTimeout(r, ms));
+  const fit = () => op.style.setProperty('--os', Math.min(innerHeight / 190, innerWidth * .95 / (cast.length * 28 + op.querySelectorAll('li').length * 7)).toFixed(3));
+  fit(); addEventListener('resize', fit);
+  // 動作：第幾列、怎麼播、播多久（列的順序見 app.py 的 char_vars）
+  const play = (c, row, cls, ms) => {
+    if (row === 'fist') row = +c.e.style.getPropertyValue('--fist');
+    if (c.e.classList.contains('shade')) row = row === 6 ? 0 : row === 7 ? 2 : 1;      // 還沒有圖的人是剪影，只有待機、出拳、爆氣
+    c.e.classList.remove('loop', 'once', 'hop', 'tapping');
+    c.e.style.setProperty('--row', row); c.e.style.setProperty('--dur', ms + 'ms');
+    void c.e.offsetWidth; c.e.classList.add(cls);
+  };
+  const MOVES = [[7, 'once', 1400], [7, 'hop', 700], [11, 'loop', 1800], [10, 'loop', 1800], [9, 'tapping', 1350], ['fist', 'once', 1300]];
+  const live = c => {                                      // 每個人自己動：做一個動作 → 站一下 → 換下一個
+    const [row, cls, ms] = pick(MOVES);
+    play(c, row, cls, ms);
+    c.t = setTimeout(() => { play(c, 6, 'loop', 0); c.t = setTimeout(() => live(c), 300 + Math.random() * 2200); }, ms);
+  };
+  cast.forEach(c => { c.t = setTimeout(() => live(c), Math.random() * 1800); });
+
+  // 後台按下 GAME START：字快閃 → 全場蓄力 → 白光、字衝出來、大家一起跳 → 布幕關上
+  window.gameStart = async () => {
+    if (window.pkLive) return;
+    window.pkLive = true;                                  // 演完以前不要重新整理
+    bgm(null); op.classList.add('go'); sfx.play('alarm');
+    await wait(700);
+    sfx.play('riser');
+    cast.forEach(c => { clearTimeout(c.t); play(c, 'fist', 'loop', 0); });
+    op.animate([{translate: '0'}, {translate: '4px -3px'}, {translate: '-4px 3px'}, {translate: '0'}], {duration: 120, iterations: 9});
+    await wait(1100);
+    op.classList.add('boom'); sfx.play('fanfare'); sfx.play('cheer'); fx.celebrate('jackpot');
+    cast.forEach((c, i) => {
+      const jump = () => { play(c, 7, 'hop', 700); c.t = setTimeout(jump, 760); };
+      setTimeout(jump, i * 45);
+    });
+    await wait(3400);
+    await curtain(true);
+    try { sessionStorage.setItem('curtain', '1'); } catch (e) {}
+    location.reload();
+  };
+})();
+</script>

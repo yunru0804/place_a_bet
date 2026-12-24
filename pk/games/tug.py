@@ -8,8 +8,10 @@ from pk.base import TeamGame
 class TugGame(TeamGame):
     """團體拔河：兩隊全員一起點，先把繩結拉過線的隊伍贏；時間到還沒過線，繩結偏向哪隊就哪隊贏。"""
     key = "tug"
-    title = "🪢 拔河"
-    description = "兩隊全員一起狂點把繩子拉向自己！先把繩結拉過線的隊伍贏；時間到還沒過線，就看平均每人拉比較多下的隊伍（繩結偏向哪邊）。依隊伍人數平均計算，人少不吃虧。勝隊每人 +1000 點，輸的不扣點！"
+    title = "拔河"
+    LENGTH_FMT = "1 局（限時 {} 秒）"
+    how = "全隊一起狂點手機，把繩子拉過來"
+    win = "繩結先過線的隊贏，時間到看繩結靠近哪隊"
     order = 10
     PULL = 2.0
     DURATION = 120.0
@@ -18,13 +20,13 @@ class TugGame(TeamGame):
     CLIENT_JS = r"""
   let tugLocal = 0;
   G.tug = {
-    label: s => s.phase === 'play' ? '🪢 用力拉！' : (s.phase === 'done' ? '比賽結束' : '準備…'),
+    label: s => s.phase === 'play' ? '用力拉！' : (s.phase === 'done' ? '比賽結束' : '準備…'),
     panels(s) {
       const p = {};
       for (const k of ['A', 'B']) {
-        let sub = `${s.size[k]} 人`;
+        let sub = `平均每人・${s.size[k]}人共${s.taps[k]}下`;
         if (s.phase === 'done' && s.mvp && s.mvp[k]) sub = `MVP ${s.mvp[k].name}（${s.mvp[k].taps} 下）`;
-        p[k] = {big: `${s.taps[k]} 下`, sub};
+        p[k] = {big: s.avg[k].toFixed(1), sub};
       }
       return p;
     },
@@ -75,7 +77,7 @@ class TugGame(TeamGame):
       const b = $('tugbtn');
       if (b) {
         b.disabled = s.phase !== 'play';
-        b.textContent = s.phase === 'play' ? (side === 'A' ? '⬅ 拉！' : '拉！➡') : (s.phase === 'done' ? '結束' : '準備…');
+        b.textContent = s.phase === 'play' ? (side === 'A' ? '← 拉！' : '拉！→') : (s.phase === 'done' ? '結束' : '準備…');
       }
     },
   };
@@ -85,6 +87,7 @@ class TugGame(TeamGame):
         super().__init__(rnd, hub)
         self.pos = Fraction(0)
         self.taps = {"A": 0, "B": 0}
+        self.avg = {"A": Fraction(0), "B": Fraction(0)}      # 平均每人幾下。每一下照當時的人數算，中途有人進來也不會攤薄前面的
         self.per_user: dict[int, int] = {}
         self.recent: dict[int, deque] = {}
 
@@ -96,7 +99,7 @@ class TugGame(TeamGame):
         return out
 
     def public(self):
-        d = {"pos": round(float(self.pos), 1), "taps": self.taps, "size": self.size}
+        d = {"pos": round(float(self.pos), 1), "taps": self.taps, "avg": {k: float(v) for k, v in self.avg.items()}, "size": self.size}
         if self.phase == "done":
             d["mvp"] = self.mvp()
         return d
@@ -114,7 +117,9 @@ class TugGame(TeamGame):
         self.per_user[uid] = self.per_user.get(uid, 0) + 1
         self.count_act(uid)
         self.taps[side] += 1
-        pull = Fraction(self.PULL) / self.size[side]
+        one = Fraction(1, self.size[side])
+        self.avg[side] += one
+        pull = Fraction(self.PULL) * one
         self.pos = max(Fraction(-100), min(Fraction(100), self.pos + (-pull if side == "A" else pull)))
         self.dirty = True
 
@@ -132,7 +137,5 @@ class TugGame(TeamGame):
         # 繩結位置＝兩隊「平均每人拉的下數」的差，時間到也用它判定（0＝平手）
         w = "A" if self.pos < 0 else "B" if self.pos > 0 else None
         a, b = self.taps["A"], self.taps["B"]
-        if not getattr(self, "timeout", False):
-            return w, a, b, f"拉過線！（{a} 下 : {b} 下）"
-        avg = lambda k: f"{self.taps[k] / max(1, self.size[k]):.1f}"
-        return w, a, b, f"時間到！平均每人 {avg('A')} 下 : {avg('B')} 下"
+        avg = lambda k: int(self.avg[k] * 10 + Fraction(1, 2)) / 10      # 跟計分板一樣四捨五入
+        return w, a, b, f"{'時間到' if getattr(self, 'timeout', False) else '拉過線'}！平均每人 {avg('A')} 下 : {avg('B')} 下"

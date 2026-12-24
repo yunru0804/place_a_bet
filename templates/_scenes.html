@@ -1,4 +1,4 @@
-{# 大螢幕的像素場景（跳繩＝操場、開香檳＝酒吧、拔河＝沙灘、聲音模仿＝演唱會舞台）。只有 screen.html 會載入，手機不受影響。
+{# 大螢幕的像素場景（跳繩＝操場、開香檳＝酒吧、拔河＝沙灘、聲音模仿、聽廣告＝演唱會舞台）。只有 screen.html 會載入，手機不受影響。
    _pk_arena.html 發現有 window.bigScene 就把「畫舞台」這件事交給這裡；比分、倒數、角色動作還是擂台自己管。
    三層：#scn-back（背景、熊、道具）→ 玩家的小人（一般網頁元素）→ #scn-front（繩子的前半圈、泡沫、沙塵）。
    畫布是低解析度（一格 = 螢幕約 3 px）放大；座標都用「格」，地面從下緣往上算，所以任何螢幕比例都站得穩。 #}
@@ -115,7 +115,7 @@
       for (let i = 0; i < 18; i++) R(g, i % 3 ? '#b9563f' : '#8f3a2a', M - 39 + i * 2, by - 12 - i, 78 - i * 4, 1);
       oval(g, INK, M, by + 8, 14, 14); oval(g, '#f7c948', M, by + 8, 13, 13); oval(g, '#fffdf2', M, by + 8, 11, 11);
       for (let i = 0; i < 12; i++) R(g, '#6b3a0c', M - .5 + Math.sin(i / 12 * TAU) * 9, by + 7.5 - Math.cos(i / 12 * TAU) * 9, 1, 1);
-      const sign = word('DS 科大', 13, '#fff3b8'); R(g, INK, M - 32, by + 27, 64, 17); R(g, '#175c3f', M - 31, by + 28, 62, 15); g.drawImage(sign, M - (sign.width >> 1), by + 27);
+      const sign = word('CT 科大', 13, '#fff3b8'); R(g, INK, M - 32, by + 27, 64, 17); R(g, '#175c3f', M - 31, by + 28, 62, 15); g.drawImage(sign, M - (sign.width >> 1), by + 27);
       win(M - 28, by + 50); win(M + 13, by + 50);
       R(g, '#5d2c22', M - 12, HOR - 24, 24, 24); R(g, '#9ad0ea', M - 10, HOR - 22, 9, 20); R(g, '#9ad0ea', M + 1, HOR - 22, 9, 20); R(g, '#d6f1ff', M - 9, HOR - 21, 2, 12); R(g, '#d6f1ff', M + 2, HOR - 21, 2, 12); R(g, '#f7c948', M - 3, HOR - 11, 1, 3); R(g, '#f7c948', M + 2, HOR - 11, 1, 3);
       // 草皮、跑道、柏油
@@ -253,7 +253,7 @@
       fill(o, 0, 8, BW, 42, (x, y) => inside(x, y) ? (!inside(x, y, 1.2) || y === 49 ? INK : y > 42 && (x + y) % 5 === 0 ? '#fff3b8' : ramp([T[0], T[1], T[2]], .55 - (x - m) / 9 * .55 + (hash(x, y >> 1) - .5) * .3, x, y)) : null);   // 瓶口的箔紙＝隊伍顏色
       R(o, INK, m - 11, 14, 22, 6); R(o, '#f7c948', m - 10, 15, 20, 4); R(o, '#fff3b8', m - 9, 15, 7, 1); R(o, '#a8650f', m - 10, 18, 20, 1);
       fill(o, 0, 98, BW, 46, (x, y) => inside(x, y, 1.6) ? (y < 100 || y > 141 ? '#a8650f' : y < 102 || y > 139 ? '#ffd45a' : ramp(['#d9c7a0', '#f4e7c6', '#fffaf0'], .8 - (x - m) / 29 * .4, x, y)) : null);           // 標籤
-      R(o, T[1], m - 25, 105, 50, 18); const n = word(S.api.NAMES[k], 15, '#fff'); o.drawImage(n, 0, 0, n.width, n.height, Math.round(m - Math.min(48, n.width) / 2), 104, Math.min(48, n.width), n.height);
+      R(o, T[1], m - 25, 105, 50, 18); const n = word(S.api.NAMES[k].replace(' Team', '').toUpperCase(), 13, '#fff'); o.drawImage(n, 0, 0, n.width, n.height, Math.round(m - Math.min(48, n.width) / 2), 106, Math.min(48, n.width), n.height);
       const ch = word('CHAMPAGNE', 7, '#6b3a0c', "900 {}px Georgia, serif"); o.drawImage(ch, Math.round(m - ch.width / 2), 124); for (let i = 0; i < 3; i++) S.star(o, m - 9 + i * 9, 136, '#c98a1c');
       for (const [x, y, h] of [[10, 80, 15], [10, 146, 14], [13, 78, 8]]) R(o, 'rgba(255,255,255,.65)', x, y, 2, h);
       return {empty, full, over};
@@ -293,7 +293,7 @@
       // 桌上的杯子
       const cup = (x, f) => { const y = CT + 1; R(g, 'rgba(255,255,255,.85)', x, y - 13, 1, 8); R(g, 'rgba(255,255,255,.85)', x + 7, y - 13, 1, 8); R(g, f, x + 1, y - 11, 6, 6); R(g, '#fff', x + 2, y - 11, 1, 5); R(g, 'rgba(255,255,255,.85)', x + 3, y - 5, 2, 5); R(g, '#fff', x + 1, y, 6, 1); };
       for (const [d, f] of [[-236, '#ffd45a'], [-222, '#ff7d78'], [-140, '#8ee6b0'], [-30, '#ffd45a'], [24, '#ffd45a'], [136, '#ff9ad0'], [216, '#ffd45a'], [232, '#9cc8ff']]) cup(M + d, f);
-      bg = c; neon = {a: word('CHEERS!', 24, '#ff5fa8', "italic 900 {}px 'Arial Rounded MT Bold', sans-serif"), a2: word('CHEERS!', 24, '#ffe0f0', "italic 700 {}px 'Arial Rounded MT Bold', sans-serif"), b: word('DS BAR', 24, '#39d8e8'), b2: word('DS BAR', 24, '#e0fdff', "700 {}px 'Arial Rounded MT Bold', sans-serif")};
+      bg = c; neon = {a: word('CHEERS!', 24, '#ff5fa8', "italic 900 {}px 'Arial Rounded MT Bold', sans-serif"), a2: word('CHEERS!', 24, '#ffe0f0', "italic 700 {}px 'Arial Rounded MT Bold', sans-serif"), b: word('CT BAR', 24, '#39d8e8'), b2: word('CT BAR', 24, '#e0fdff', "700 {}px 'Arial Rounded MT Bold', sans-serif")};
       glass = {A: bottle('A'), B: bottle('B')};
       discoDots = [...Array(44)].map((_, i) => ({a: hash(i, 1) * TAU, r: .25 + hash(i, 2) * .9, y: hash(i, 3), c: ['#ff4fa8', '#2fc8ff', '#ffb52e', '#9a5cff'][i & 3]}));
     };
@@ -422,11 +422,19 @@
         const {W} = S, ry = FEET() - 25 * S.k;
         for (const k of 'AB') {
           const team = S.side(k), dir = k === 'A' ? -1 : 1, room = W / 2 - WIN - 60 - 20, gap = Math.min(33 * S.k, room / Math.max(1, team.length - 1));
-          team.forEach((c, i) => { c.home = W / 2 + dir * (60 + i * gap); const o = c.sp.el.parentNode; o.classList.add('on-rope'); o.style.bottom = (S.H - ry) * S.px + 'px'; c.feet = FEET(); });
+          team.forEach((c, i) => { c.home = W / 2 + dir * (60 + i * gap); const o = c.sp.el.parentNode; o.classList.add('on-rope'); o.style.bottom = (S.H - ry) * S.px + 'px'; const v = k => parseFloat(c.sp.el.style.getPropertyValue(k)); c.feet = v('--rope') ? ry + (v('--fh') * (1 - v('--rope')) - 1) * S.k : FEET(); });      // 手的高度每個人不同：影子跟著腳
         }
         knot.style.setProperty('--z', S.k * S.px * 1.05);
       },
-      state(m, prev) { aim = m.pos / 100 * WIN; if (!prev) pos = aim; },
+      state(m, prev) {
+        aim = m.pos / 100 * WIN; if (!prev) pos = aim;
+        const acts = m.acts || {}, top = Math.max(20, ...Object.values(acts));             // 長條跟全場拉最多的人比
+        for (const li of S.api.el.querySelectorAll('.pull li')) {
+          const n = acts[li.dataset.uid] || 0, b = li.firstChild;
+          li.classList.toggle('on', m.phase === 'play' && n > +b.textContent);              // 正在拉的人，頭像會動
+          b.textContent = n; li.style.setProperty('--v', n / top);
+        }
+      },
       act(c) {                                                                          // 有人用力：腳邊噴沙
         const dir = c.side === 'A' ? 1 : -1;
         for (let i = 0; i < 4; i++) S.add({x: c.x + dir * rnd(2, 16) * S.k, y: FEET() + rnd(-1, 2), vx: dir * rnd(8, 60), vy: rnd(-60, -14), g: 150, life: rnd(.3, .65), c: pick(['#f1cd92', '#e3b577', '#fff0c9', '#cf9a5f']), s: pick([1, 2, 2, 3]), front: 1});
@@ -475,7 +483,7 @@
   // ================= 聲音模仿大賽：演唱會舞台 =================
   const voice = S => {
     const BR = () => S.H - 104, FR = () => S.H - 56;                                    // 後排、前排的腳底
-    const OPEN = 1.7, SHOW = {b3: 1.3, b2: 2.9, roll: 3.6, b1: 6.3, list: 8.2};          // 布幕打開；公布名次的時間表（要跟 voice.py 的 SHOW_SEC 一樣長）
+    const OPEN = 1.7, SHOW = {b3: 1.3, b2: 2.9, roll: 3.6, b1: 6.3, list: 8.2};          // 布幕打開；公布名次的時間表（要跟 listen.py 的 SHOW_SEC 一樣長）
     const HUE = ['#ff4fa8', '#3fc8ff', '#ffc83d', '#8a6bff', '#4fe08a'];
     const cast = S.api.CROWD, by = uid => cast.find(c => c.uid === String(uid));
     let bg, LED, led, open = 0, dim = 0, level = 0, wave = [], solo = null, aud = [], rise = [0, 0, 0], shown = 0, pod = [], cut = {}, fog = [], play = null, hot = 0;
@@ -580,17 +588,17 @@
             if (!late && pod[3 - want]) { S.sound(want === 3 ? 'fanfare' : 'pop'); if (want === 3) { S.sound('cheer'); if (window.fx) fx.celebrate('big'); hot = 6; } pod[3 - want].sp.once(7, 1400); }
           }
           if (!cut.roll && el > SHOW.roll && el < SHOW.b1) { cut.roll = 1; if (n) S.sound('drumroll'); }
-          const p = i => pod[i] ? `${label(pod[i])}<small>${(+pod[i].rank.score).toFixed(1)}%</small>` : '';
-          const msg = !n || el >= SHOW.list ? '' : el >= SHOW.b1 ? `<em>🥇 冠軍</em>${p(0)}` : el >= SHOW.roll ? '<em>🥁</em>冠軍是…' : el >= SHOW.b2 && n > 1 ? `<em>🥈 第 2 名</em>${p(1)}` : el >= SHOW.b3 && n > 2 ? `<em>🥉 第 3 名</em>${p(2)}` : '<em>🎤</em>誰最像？';
+          const p = i => pod[i] ? `${label(pod[i])}<small>${st.unit ? `${pod[i].rank.score} ${st.unit}` : `${(+pod[i].rank.score).toFixed(1)}%`}</small>` : '';
+          const msg = !n || el >= SHOW.list ? '' : el >= SHOW.b1 ? `<em>冠軍</em>${p(0)}` : el >= SHOW.roll ? '冠軍是…' : el >= SHOW.b2 && n > 1 ? `<em>第 2 名</em>${p(1)}` : el >= SHOW.b3 && n > 2 ? `<em>第 3 名</em>${p(2)}` : `<em></em>${st.ask || '誰最像？'}`;
           if (led.innerHTML !== msg && cut.msg !== msg) { cut.msg = msg; led.innerHTML = msg; led.classList.remove('pop'); void led.offsetWidth; led.classList.add('pop'); }
-          if (el >= SHOW.list) for (const c of cast) tag(c, c.rank ? `<i>${['🥇', '🥈', '🥉'][c.rank.rank - 1] || c.rank.rank}</i> ${label(c)}` : label(c));
+          if (el >= SHOW.list) for (const c of cast) tag(c, c.rank ? `<i>${c.rank.rank}</i> ${label(c)}` : label(c));
         } else if (ph === 'score' && st.last) {
           // ---- 輪流模仿：公布剛剛那個人的相似度（數字從 0 往上跳） ----
           const L = st.last;
           if (cut.sc !== st.turn) { cut = {sc: st.turn, s0: t}; if (L.score != null) S.sound('drumroll'); }
           const e = t - cut.s0, ROLL = 1.8, p = Math.min(1, e / ROLL);
-          const msg = L.score == null ? `<em>${esc(L.name)}</em>沒有錄到 😢`
-            : `<em>🎯 ${esc(L.name)} 的相似度</em>${(L.score * (1 - Math.pow(1 - p, 3))).toFixed(1)}<small>%</small>`;
+          const msg = L.score == null ? `<em>${esc(L.name)}</em>沒有錄到 `
+            : `<em>${esc(L.name)} 的相似度</em>${(L.score * (1 - Math.pow(1 - p, 3))).toFixed(1)}<small>%</small>`;
           if (led.innerHTML !== msg) led.innerHTML = msg;
           if (p >= 1 && !cut.done && L.score != null) {
             cut.done = 1; led.classList.remove('pop'); void led.offsetWidth; led.classList.add('pop');
@@ -687,7 +695,7 @@
   const studio = S => {
     const PW = 140, IN = 560;                                                              // 答題台寬；遊戲畫面原本的寬度（手機版）
     const HUE = ['#ff4fa8', '#3fc8ff', '#ffc83d', '#8a6bff', '#4fe08a'];
-    let bg, MON, mon, flash = {A: 0, B: 0}, bad = {A: 0, B: 0}, last = {}, chase = 0, hot = 0, aud = [], p = null;
+    let bg, MON, mon, flash = {A: 0, B: 0}, bad = {A: 0, B: 0}, sad = {}, chase = 0, hot = 0, aud = [], p = null;
     const podX = k => k === 'A' ? 16 + PW / 2 : S.W - 16 - PW / 2, TOP = () => S.H - 112;
     const team = k => TEAM[S.team[k]] || TEAM[''];
     const build = () => {
@@ -715,7 +723,6 @@
       st.style.zoom = 1; const h = st.scrollHeight || 1, z = Math.min(MON.w * S.px * .94 / IN, MON.h * S.px * .92 / h, 3.2);
       st.style.zoom = z.toFixed(3); mon.classList.toggle('empty', !st.textContent.trim() && !st.querySelector('button, .zone, .pads, .clock'));
     };
-    const num = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
     const burst = (k, cols, n = 40) => { const x = podX(k); for (let i = 0; i < n; i++) { const a = rnd(Math.PI * 1.1, Math.PI * 1.9); S.add({x: x + rnd(-30, 30), y: TOP() - 4, vx: Math.cos(a) * rnd(30, 120), vy: Math.sin(a) * rnd(60, 170), g: 170, life: rnd(.8, 1.4), c: pick(cols), s: pick([2, 2, 3]), star: i % 4 === 0, front: 1}); } };
     return {
       build, both: true,
@@ -728,16 +735,11 @@
       place() {
         for (const c of S.api.CROWD) { const o = c.sp.el.parentNode; c.x = podX(c.side); c.feet = TOP() + 30; o.style.left = c.x * S.px + 'px'; o.style.bottom = (S.H - c.feet) * S.px + 'px'; }
       },
-      // 比分有增加 → 答題台閃、撒彩帶；答錯（✗）→ 紅光
-      panels(pp, s) {
-        for (const k of 'AB') {
-          const b = num(pp[k].big), sub = pp[k].sub || '', key = k + (s.q_no || s.round_no || '');
-          if (last[k] && b !== null && last[k].b !== null && b > last[k].b && s.game !== 'tap' && s.game !== 'stopwatch') { flash[k] = 1.2; hot = 1.2; burst(k, [team(k)[1], team(k)[2], '#fff3b8']); S.sound('coin'); }
-          if (sub.includes('✓') && !(last[k] && last[k].sub.includes('✓'))) { flash[k] = Math.max(flash[k], 1); burst(k, ['#7dff9a', '#fff3b8'], 24); }
-          if (sub.includes('✗') && !(last[k] && last[k].sub.includes('✗'))) bad[k] = 1;
-          last[k] = {b, sub};
-        }
-        p = pp; return pp;
+      panels(pp) { p = pp; return pp; },
+      // 贏：答題台閃、撒彩帶；輸：紅光、噴眼淚
+      mark(k, win) {
+        sad[k] = win === false;
+        if (win) { flash[k] = hot = 1.2; burst(k, [team(k)[1], team(k)[2], '#fff3b8']); S.sound('coin'); } else if (sad[k]) bad[k] = 1;
       },
       back(g, t, dt) {
         const {W, H, f, st} = S, M = W / 2, FL = H - 70, won = S.winner;
@@ -777,6 +779,7 @@
           R(f, '#0d1230', x - 6, H - 26, PW + 12, 6); R(f, '#3a4cb8', x - 6, H - 26, PW + 12, 1);
           if (fl > 0 || bd > 0) { f.save(); f.globalCompositeOperation = 'lighter'; f.globalAlpha = Math.min(.5, (fl || bd) * .45); R(f, bd > fl ? '#ff3344' : T[1], x, y + 7, PW, H - y - 32); f.restore(); }
           if (dim) { f.fillStyle = 'rgba(5,8,20,.45)'; f.fillRect(x - 3, y - 2, PW + 6, H - y - 22); }
+          if (sad[k] && Math.random() < dt * 26) { const q = pick([-1, 1]); S.add({x: podX(k) + q * 6 * S.k, y: TOP() + 30 - 24 * S.k, vx: q * rnd(18, 60), vy: rnd(-70, -30), g: 190, life: .8, c: pick(['#7fd4ff', '#d8f3ff']), s: pick([2, 3]), front: 1}); }
           if (won === k && Math.random() < dt * 30) burst(k, [T[1], T[2], '#fff3b8', '#ffffff'], 2);
         }
         // 觀眾：得分時跳起來拍手
@@ -789,7 +792,7 @@
     };
   };
 
-  const SCENES = {jump, shake, tug, voice, tap: studio, reaction: studio, math: studio, memory: studio, stopwatch: studio, flash: studio};
+  const SCENES = {jump, shake, tug, voice, listen: voice, tap: studio, reaction: studio, math: studio, memory: studio, stopwatch: studio, flash: studio};
 
   // ---------- 引擎 ----------
   window.bigScene = (game, api) => {
@@ -800,6 +803,7 @@
     el.prepend(back); el.appendChild(front);
     el.classList.add('scene');
     if (SCENES[game] === studio) el.classList.add('studio');
+    if (SCENES[game] === voice) el.classList.add('game-voice');               // 聽廣告猜句子：開場、頒獎用同一個舞台
     const g = back.getContext('2d'), f = front.getContext('2d');
     const teamOf = k => (document.getElementById('panel-' + k).className.match(/team-(\w+)/) || [])[1] || '';
     let parts = [], last = 0;
@@ -828,12 +832,12 @@
     if (sc.dom) sc.dom(el);
     // 標題列在場景時是隱藏的：遊戲名稱放進左上角的小標籤（團體賽的計分板就在左上，所以放到計分板下面）
     const head = document.querySelector('.scr-title');
-    if (head) { const tag = document.createElement('div'); tag.className = 'scn-title'; tag.innerHTML = `<b>DS科大賭場</b>${head.textContent.trim().replace(/\s+/g, ' ')}`; el.appendChild(tag); if (S.team.A && game !== 'voice' && SCENES[game] !== studio) tag.style.top = 'auto', tag.style.bottom = 'calc(var(--px) * 3)'; }
+    if (head) { const tag = document.createElement('div'); tag.className = 'scn-title'; tag.innerHTML = `<b>CT科大賭場</b>${head.textContent.trim().replace(/\s+/g, ' ')}`; el.appendChild(tag); if (S.team.A && game !== 'voice' && SCENES[game] !== studio) tag.style.top = 'auto', tag.style.bottom = 0; }
     const resize = () => {
       const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
       S.px = Math.max(1, w / 640, h / 420); S.W = Math.ceil(w / S.px); S.H = Math.ceil(h / S.px);
       for (const c of [back, front]) { c.width = S.W; c.height = S.H; c.style.width = S.W * S.px + 'px'; c.style.height = S.H * S.px + 'px'; }
-      S.k = sc.size(); el.style.setProperty('--cs', (S.k * S.px).toFixed(3)); el.style.setProperty('--px', S.px + 'px');
+      S.k = sc.size(); el.style.setProperty('--cs', (S.k * S.px).toFixed(3)); el.style.setProperty('--px', S.px + 'px'); el.style.setProperty('--u', S.px);
       sc.build(); sc.place();
     };
     const frame = now => {
@@ -854,6 +858,7 @@
     return {
       state(m, prev) { S.st = m; if (sc.state) sc.state(m, prev); },
       panels: (p, s) => sc.panels ? sc.panels(p, s) : p,
+      mark(k, win) { if (sc.mark) sc.mark(k, win); },
       act(c) { c.hop = S.t; if (sc.act) sc.act(c); },
       end(result) { S.winner = result || null; },
       both: !!sc.both,                                 // 遊戲自己的內容也要畫（聲音模仿的輪盤、排行榜放在 LED 裡）

@@ -1,6 +1,6 @@
 {# 第一次進來的小教學：一格一格框出畫面上的東西，灰色小框說明。
-   看完（或按略過）就記在這支手機上，不會再跳；右下角「❓」可以再看一次。 #}
-<button type="button" class="tour-help" id="tour-help" aria-label="使用教學">❓</button>
+   看完（或按略過）就記在這支手機上，不會再跳；右下角的問號可以再看一次。 #}
+{% from "_icon.html" import icon %}<button type="button" class="tour-help" id="tour-help" aria-label="使用教學">{{ icon('help') }}</button>
 <div class="tour" id="tour" hidden>
   <div class="tour-hole" id="tour-hole"></div>
   <div class="tour-tip" id="tour-tip" role="dialog" aria-live="polite">
@@ -15,14 +15,15 @@
 <script>
 (() => {
   const STEPS = [
-    ['.marquee', '👋 這是你的名字和隊伍。點名字可以再看一次歡迎畫面'],
-    ['.bank', '💰 你的籌碼。下注、玩遊戲贏來的都會加在這裡，籌碼越多排名越前面'],
-    ['main .table-card, .table-card', '🎯 現在的比賽。主持人開盤後在這裡下注、上場玩遊戲，畫面會自己更新，不用重新整理'],
-    ['.tabbar a[href$="/leaderboard"]', '🏆 排行榜：看大家的籌碼排名'],
-    ['.tabbar a[href$="/casino"]', '🎰 娛樂城：拉霸、骰寶、猜大小，沒比賽的時候可以來試手氣'],
-    ['.tabbar a[href$="/shop"]', '🛒 商場：用籌碼買禮物線索、抽獎券。抽獎券越多，越早挑禮物'],
-    ['#history-open', '📊 戰績：每一場的輸贏都記在這裡'],
-    ['#sfx-toggle', '🔊 音效開關。開放下注或輪到你上場時，會自動帶你回這個畫面'],
+    ['.marquee', '這是你的名字和隊伍。點名字可以再看一次歡迎畫面'],
+    ['.bank', '你的籌碼。下注、玩遊戲贏來的都會加在這裡，籌碼越多排名越前面'],
+    ['main .table-card, .table-card', '現在的比賽。主持人開盤後在這裡下注、上場玩遊戲，畫面會自己更新，不用重新整理'],
+    ['.tabbar a[href$="/leaderboard"]', '排行榜：看大家的籌碼排名'],
+    ['.tabbar a[href$="/casino"]', '娛樂城：拉霸、骰寶、猜大小，沒比賽的時候可以來試手氣'],
+    {% if mall_open %}['.tabbar a[href$="/shop"]', '商場：用籌碼買禮物線索、抽獎券。抽獎券越多，越早挑禮物'],{% endif %}
+    ['#dm-bar', '點表情會直接噴到大螢幕，按「打字」可以送彈幕'],
+    ['#history-open', '戰績：每一場的輸贏都記在這裡'],
+    ['#sfx-toggle', '音效開關。開放下注或輪到你上場時，會自動帶你回這個畫面'],
   ];
   const KEY = 'tour-done', POS = 'tour-at';
   const get = (s, k) => { try { return window[s].getItem(k); } catch (e) { return null; } };
@@ -53,7 +54,7 @@
     target = document.querySelector(sel);
     $('tour-text').textContent = text;
     $('tour-step').textContent = `${i + 1} / ${steps.length}`;
-    $('tour-next').textContent = i === steps.length - 1 ? '開始玩！' : '下一步';
+    $('tour-next').textContent = i === steps.length - 1 ? '開始玩' : '下一步';
     const r = target.getBoundingClientRect();
     if (r.top < 60 || r.bottom > innerHeight - 140) target.scrollIntoView({block: 'center', behavior: 'instant'});
     tour.classList.remove('pop'); void tour.offsetWidth; tour.classList.add('pop');

@@ -10,6 +10,7 @@
   作廢的輪次不計入（等於全額退還）。
 """
 
+import json
 import os
 import secrets
 import sqlite3
@@ -27,7 +28,7 @@ MAIN_MATCH_PRIZE = 500
 TEAM_MATCH_PRIZE = 1000     # 團體賽每一場的勝隊，每位成員自動 +1000（改這裡時，pk/games 的 jump、shake、tug 說明文字也要改）
 
 # 順序即顯示順序
-TEAMS = {"red": "紅隊", "yellow": "黃隊", "green": "綠隊", "blue": "藍隊"}
+TEAMS = {"red": "Red Team", "yellow": "Yellow Team", "green": "Green Team"}
 
 # 遊戲名稱與說明在 pk/games/ 各檔；延遲轉接，避免啟動時跟遊戲模組互抓。
 def _catalog(name):
@@ -160,10 +161,27 @@ CREATE TABLE IF NOT EXISTS picks (
     drawn_at    REAL NOT NULL,
     announced_at REAL                  -- 主持人按下公布的時間，NULL = 還沒公布
 );
+
+-- 最後選的禮物（見 finale.py）：編號、原價、標籤（空白分開）；user_id = 誰選走了
+CREATE TABLE IF NOT EXISTS prizes (
+    no          INTEGER PRIMARY KEY,
+    price       INTEGER NOT NULL,
+    tags        TEXT NOT NULL,
+    user_id     INTEGER UNIQUE REFERENCES users(id)
+);
+
+-- 結算時固定下來的名次：pos 是排隊的先後，rank 同分會一樣（同一組，一起選）
+CREATE TABLE IF NOT EXISTS finale_ranks (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id),
+    pos         INTEGER NOT NULL UNIQUE,
+    rank        INTEGER NOT NULL,
+    total       INTEGER NOT NULL
+);
 """
 
+# avatar：主持人選的角色（picked），沒選就用同名的照片（users() 也一樣）；有沒有那張圖由 app.char_vars 判斷
 BALANCE_SQL = f"""
-SELECT u.id, u.name, u.token, u.team, u.avatar,
+SELECT u.id, u.name, u.token, u.team, COALESCE(u.avatar, u.name) AS avatar, u.avatar AS picked,
        {INITIAL_POINTS} + COALESCE(SUM(CASE
            WHEN r.status = 'settled' AND b.choice = r.result THEN  b.amount
            WHEN r.status = 'settled'                         THEN -b.amount
@@ -218,6 +236,10 @@ def init_db() -> None:
         conn.execute("ALTER TABLE rounds ADD COLUMN setting INTEGER")
     if "announced_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(picks)")}:
         conn.execute("ALTER TABLE picks ADD COLUMN announced_at REAL")
+    # 遊戲拿掉了，卻還有一場沒打完：作廢退款，不然每一頁都會壞，連作廢都按不到
+    games = list(_catalog("GAME_INFO"))
+    conn.execute(f"""UPDATE rounds SET status = 'void', settled_at = datetime('now', 'localtime')
+                     WHERE status IN ('voting', 'open', 'locked', 'playing') AND game NOT IN ({','.join('?' * len(games))})""", games)
     conn.close()
 
 
@@ -290,6 +312,19 @@ def leaderboard(conn):
     return board
 
 
+def team_board(board) -> list[dict]:
+    """隊伍排名：比每人平均點數，人數不同也公平。board 是 leaderboard() 的結果。"""
+    out = []
+    for key in TEAMS:
+        totals = [u["total"] for u in board if u["team"] == key]
+        if totals:
+            out.append({"team": key, "size": len(totals), "avg": round(sum(totals) / len(totals))})
+    out.sort(key=lambda t: -t["avg"])
+    for t in out:
+        t["rank"] = 1 + sum(o["avg"] > t["avg"] for o in out)
+    return out
+
+
 ACTIVE = ("voting", "open", "locked", "playing")
 
 
@@ -299,21 +334,27 @@ def active_round(conn):
     ).fetchone()
 
 
-# PK 盤抽籤：status 沿用 'voting'（舊資料庫的欄位限制），意思是「抽籤中」。
-# 選出的兩人先記在 player_a / player_b，大螢幕演完主持人才看得到，確認後再開放下注。
-# 主持人也可以指定選手：指定幾位 → 大螢幕的演出要幾秒（兩位都抽、抽一位、直接登場）
-DRAW_SECONDS = {0: 14, 1: 9, 2: 5}
+# PK 盤選選手：status 沿用 'voting'（舊資料庫的欄位限制），意思是「還在選兩位」。
+# 1P、2P 各選各的，定了就寫進 player_a／player_b；選到一半的（點了還沒確認、正在抽哪一邊）放在 meta 的 pk_pick。
+SIDES = {"a": "1P", "b": "2P"}
+PK_DRAW = 3            # 按「抽」到公布的秒數，要比大螢幕輪轉停下（_pkdraw.html 的 DRAW）長一點
 
 
-def pk_draw(conn, rnd) -> dict | None:
-    """這一輪的抽籤：n（第幾次抽的代號，重抽會變）、fixed（主持人指定了幾位）、age（抽了幾秒）、
-    done（大螢幕演完了沒）。還沒抽回傳 None。"""
-    if rnd is None or rnd["status"] != "voting" or not rnd["player_a"]:
+def pk_pick(conn, rnd, screen: bool = False) -> dict | None:
+    """兩位選手選到哪裡：a／b = 已經定的人，try_a／try_b = 點了一下還沒確認的人，spin = 正在抽哪一邊（"ab" = 兩邊一起），
+    age = 抽了幾秒。按「抽」的當下就決定好了，大螢幕停下來之前只有 screen 拿得到（win = {哪一邊: 誰}）。"""
+    if rnd is None or rnd["status"] != "voting":
         return None
-    row = conn.execute("SELECT value FROM meta WHERE key = 'pk_draw'").fetchone()
-    n, at, fixed = ((row["value"] if row else "|0") + "|0").split("|")[:3]
-    age, secs = max(0.0, time.time() - float(at)), DRAW_SECONDS[int(fixed)]
-    return {"n": n, "fixed": int(fixed), "age": age, "left": max(0.0, secs - age), "done": age >= secs}
+    row = conn.execute("SELECT value FROM meta WHERE key = 'pk_pick'").fetchone()
+    s, ids, now = json.loads(row["value"]) if row else {}, {u["id"] for u in users(conn)}, time.time()
+    out = {k: v if v in ids else None for k, v in      # 選到一半被刪掉的人不算
+           {"a": rnd["player_a"], "b": rnd["player_b"], "try_a": s.get("try_a"), "try_b": s.get("try_b")}.items()}
+    age = max(0.0, now - s.get("at", 0))
+    if not s.get("spin") or age >= PK_DRAW:
+        return {**out, "spin": None}
+    win = {k: out[k] for k in s["spin"]}
+    out.update(dict.fromkeys(win), spin=s["spin"], age=age)
+    return {**out, "win": win} if screen else out
 
 
 def get_round(conn, round_id: int):
@@ -388,7 +429,7 @@ def past_rounds(conn):
 
 
 def users(conn):
-    return conn.execute("SELECT * FROM users ORDER BY id").fetchall()
+    return conn.execute("SELECT id, name, team, COALESCE(avatar, name) AS avatar FROM users ORDER BY id").fetchall()
 
 
 # ---------- 玩家動作 ----------
@@ -433,7 +474,7 @@ def place_bet(user_id: int, choice: str | None, amount: int) -> str:
 
 def my_side(conn, rnd, user_id: int | None) -> str | None:
     """這位玩家在這一輪是 A 方、B 方，還是旁觀（None）。"""
-    if rnd is None or rnd["kind"] != "pk" or user_id is None:
+    if rnd is None or rnd["kind"] != "pk" or rnd["status"] == "voting" or user_id is None:      # 還在選：手機不能先知道
         return None
     if rnd["game"] in _catalog("SOLO_GAMES"):          # 全員賽：每個玩家都是參賽者
         return "S" if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() else None
@@ -492,7 +533,7 @@ def create_round(kind: str, game: str | None = None, team_a: str | None = None, 
         with read() as conn:
             for t in (team_a, team_b):
                 if not team_members(conn, t):
-                    raise BetError(f"{TEAMS[t]}沒有任何隊員。")
+                    raise BetError(f"{TEAMS[t]} 沒有任何隊員。")
         option_a, option_b = TEAMS[team_a], TEAMS[team_b]
         setting, suffix = _game_setting(game, setting)
         title = f"{team_games[game][0]}：{option_a} vs {option_b}{suffix}"
@@ -510,9 +551,12 @@ def create_round(kind: str, game: str | None = None, team_a: str | None = None, 
         status = "voting"
     else:
         raise BetError("盤的種類不正確。")
+    import finale
     with write() as conn:
+        finale.check_open(conn)
         if active_round(conn):
             raise BetError("目前還有未結算的輪次，請先結算或作廢。")
+        conn.execute("DELETE FROM meta WHERE key = 'pk_pick'")
         conn.execute(
             """INSERT INTO rounds (title, option_a, option_b, kind, game, status, team_a, team_b, setting)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -520,44 +564,54 @@ def create_round(kind: str, game: str | None = None, team_a: str | None = None, 
         )
 
 
-def draw_pk(round_id: int, *picks: str) -> None:
-    """選出兩位 PK 選手。picks 是主持人指定的玩家 id（0～2 位，空字串 = 用抽的），
-    不夠的從其他玩家隨機抽（機率一樣，同隊也可以）。演完後可以重抽或改指定。"""
+def pick_pk(round_id: int, side: str, do: str, user_id: int = 0) -> None:
+    """後台決定一邊的選手。do：try 點名字（大螢幕先預覽）、set 同一個人再點一次、spin 抽（side = "ab" 兩邊一起抽）、clear 換人。
+    兩個後台同時按、連點兩下：一樣的動作做第二次不會怎樣。"""
+    if side not in SIDES and (side, do) != ("ab", "spin") or do not in ("try", "set", "spin", "clear"):
+        raise BetError("不知道要做什麼，請重新整理。")
     with write() as conn:
-        rnd = get_round(conn, round_id)
-        if rnd is None or rnd["status"] != "voting":
-            raise BetError("這一輪不是抽籤中。")
-        d = pk_draw(conn, rnd)
-        if d and not d["done"]:
-            raise BetError("大螢幕還在公布選手，等一下。")
-        everyone = users(conn)
-        if len(everyone) < 2:
-            raise BetError("至少要有 2 位玩家才能 PK。")
-        by_id = {str(u["id"]): u for u in everyone}
-        chosen = [p for p in picks if p]
-        if any(p not in by_id for p in chosen):
-            raise BetError("找不到指定的玩家。")
-        if len(set(chosen)) < len(chosen):
-            raise BetError("兩位選手不能是同一個人。")
-        rest = [u for k, u in by_id.items() if k not in chosen]
-        a, b = [by_id[p] for p in chosen] + secrets.SystemRandom().sample(rest, 2 - len(chosen))
-        conn.execute("UPDATE rounds SET player_a = ?, player_b = ?, option_a = ?, option_b = ? WHERE id = ?",
-                     (a["id"], b["id"], a["name"], b["name"], round_id))
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('pk_draw', ?)",
-                     (f"{secrets.token_hex(4)}|{time.time()}|{len(chosen)}",))
+        s = pk_pick(conn, get_round(conn, round_id))
+        if s is None:
+            raise BetError("這一輪已經不是在選選手了。")
+        by_id, other = {u["id"]: u for u in users(conn)}, "b" if side == "a" else "a"
+        put, state = {}, {}                    # put = 這次定下來的人：{哪一邊: 誰}
+        if s["spin"]:
+            if do == "spin" and side == s["spin"]:
+                return
+            raise BetError("還在抽，等大螢幕停下來。")
+        elif do == "clear":
+            put, state = {side: None}, {k: s[k] for k in ("try_a", "try_b")}
+        elif taken := next((k for k in side if s[k]), None):
+            if do == "set" and s[side] == user_id:
+                return
+            raise BetError(f"{SIDES[taken]} 已經是 {by_id[s[taken]]['name']}，要換先按「換人」。")
+        elif do == "spin":
+            pool = [u for u in by_id.values() if u["id"] not in (s["a"], s["b"])]
+            if len(pool) < len(side):
+                raise BetError("人不夠，沒辦法抽。")
+            put, state = dict(zip(side, secrets.SystemRandom().sample(pool, len(side)))), {"spin": side, "at": time.time()}
+        else:
+            if user_id not in by_id:
+                raise BetError("找不到這位玩家。")
+            if user_id == s[other]:
+                raise BetError(f"{by_id[user_id]['name']} 已經是 {SIDES[other]} 了。")
+            state = {f"try_{other}": s[f"try_{other}"]} if s[f"try_{other}"] != user_id else {}      # 同一個人不能兩邊都預覽
+            if do == "try":
+                state[f"try_{side}"] = user_id
+            else:
+                put = {side: by_id[user_id]}
+        for k, who in put.items():
+            conn.execute(f"UPDATE rounds SET player_{k} = ?, option_{k} = ? WHERE id = ?",
+                         (who["id"] if who else None, who["name"] if who else "", round_id))
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('pk_pick', ?)", (json.dumps(state),))
 
 
 def open_pk(round_id: int) -> None:
-    """抽完籤，開放下注。"""
+    """兩位選手都定了，開放下注。"""
     with write() as conn:
-        rnd = get_round(conn, round_id)
-        d = pk_draw(conn, rnd)
-        if d is None:
-            raise BetError("還沒抽出選手。")
-        if not d["done"]:
-            raise BetError("大螢幕還在公布選手，等一下。")
-        if not (get_user(conn, rnd["player_a"]) and get_user(conn, rnd["player_b"])):
-            raise BetError("選手已經被刪除，請重新抽籤或指定。")
+        s = pk_pick(conn, get_round(conn, round_id))
+        if not (s and s["a"] and s["b"]):
+            raise BetError("兩位選手都定了才能開放下注。")
         conn.execute("UPDATE rounds SET status = 'open' WHERE id = ?", (round_id,))
 
 
@@ -691,12 +745,10 @@ def set_avatar(user_id: int, avatar: str | None, choices) -> None:
 
 
 def award(target: str, amount: int, reason: str) -> str:
-    """發點數。target = 'team:<red|yellow|green|blue>' 或 'user:<id>'；amount 可為負數（扣點）。"""
-    reason = reason.strip()
-    if not reason:
-        raise BetError("請填寫原因。")
+    """發點數，沒寫原因就記「加點」或「扣點」。target = 'team:<red|yellow|green>' 或 'user:<id>'；amount 可為負數（扣點）。"""
     if amount == 0:
         raise BetError("點數不能是 0。")
+    reason = reason.strip() or ("加點" if amount > 0 else "扣點")
     kind, _, value = target.partition(":")
     with write() as conn:
         if kind == "team" and value in TEAMS:
@@ -729,6 +781,47 @@ def get_epoch(conn) -> str:
     return row["value"] if row else "0"
 
 
+def danmaku_on(conn) -> bool:
+    """彈幕開關（後台控制），預設開。"""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'danmaku'").fetchone()
+    return row is None or row["value"] == "1"
+
+
+def bgm_volume(conn) -> int:
+    """大螢幕背景音樂的音量 0～100（後台控制），0 = 關掉。"""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'bgm'").fetchone()
+    return int(row["value"]) if row else 50
+
+
+def set_bgm_volume(value: int) -> None:
+    with write() as conn:
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('bgm', ?)", (str(value),))
+
+
+def set_danmaku(value: bool) -> None:
+    with write() as conn:
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('danmaku', ?)", (str(int(value)),))
+
+
+def opening_on(conn) -> bool:
+    """開場畫面：還沒按過 GAME START。重新開始後會再出現；直接開盤也算開始了。"""
+    return conn.execute("SELECT 1 FROM meta WHERE key = 'started'").fetchone() is None
+
+
+def intro_on(conn) -> bool:
+    """遊戲介紹頁：按了 GAME START 之後，到主持人按「介紹完了」或開第一場為止。"""
+    return conn.execute("SELECT 1 FROM meta WHERE key = 'started' AND value = 'intro'").fetchone() is not None
+
+
+def set_opening(value: int) -> None:
+    """1 = 開場畫面，0 = 按下 GAME START、進遊戲介紹，2 = 介紹完了。"""
+    with write() as conn:
+        if value == 1:
+            conn.execute("DELETE FROM meta WHERE key = 'started'")
+        else:
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('started', ?)", ('1' if value else 'intro',))
+
+
 KEEP_BACKUPS = 5
 
 
@@ -756,16 +849,19 @@ def backup(tag: str) -> str:
 
 
 def reset_game() -> str:
-    """清空所有輪次、下注、點數異動、商場購買與禮物線索（所有人回到初始點數），保留玩家、隊伍與連結。"""
+    """清空所有輪次、下注、點數異動、最後的結算（所有人回到初始點數），保留玩家、隊伍、連結與禮物清單。"""
+    import finale
     import shop
     path = backup("before-reset")
     with write() as conn:
         shop.reset(conn)
+        finale.reset(conn)
         conn.execute("DELETE FROM adjustments")
         conn.execute("DELETE FROM casino")
         conn.execute("DELETE FROM votes")
         conn.execute("DELETE FROM bets")
         conn.execute("DELETE FROM rounds")
+        conn.execute("DELETE FROM meta WHERE key IN ('clips_played', 'started')")          # 聽廣告猜句子的題目重新從頭出；回到開場畫面
         conn.execute("UPDATE meta SET value = ? WHERE key = 'epoch'", (secrets.token_hex(4),))
     return path
 
@@ -780,7 +876,10 @@ def delete_user(user_id: int) -> str:
     if drawing:
         raise BetError("已經開始抽禮物，不能刪除玩家。")
     backup("before-delete")
+    import finale
     with write() as conn:
+        if finale.stage(conn):
+            raise BetError("最後得分已經結算，要先取消結算才能刪除玩家。")
         # 別人買過他的線索也一起刪掉，等於自動退費
         conn.execute("DELETE FROM purchases WHERE user_id = ? OR gift_id = ?", (user_id, user_id))
         conn.execute("DELETE FROM gifts WHERE user_id = ?", (user_id,))
@@ -796,3 +895,61 @@ def reset_token(user_id: int) -> None:
     with write() as conn:
         conn.execute("UPDATE users SET token = ? WHERE id = ?",
                      (secrets.token_urlsafe(16), user_id))
+
+
+if __name__ == "__main__":          # python3 db.py：選 PK 選手的小檢查（用暫時的資料庫）
+    import tempfile
+    from collections import Counter
+    DB_PATH = os.path.join(tempfile.mkdtemp(), "t.db")
+    clock = [1000.0]
+    time.time = lambda: clock[0]
+
+    def state(screen=False):
+        with read() as c:
+            return pk_pick(c, active_round(c), screen)
+
+    def fails(fn, *args):
+        try:
+            fn(*args)
+        except BetError:
+            return True
+
+    init_db()
+    for n in ("甲", "乙", "丙"):
+        create_user(n)
+    create_round("pk", "tap")
+    pick_pk(1, "a", "try", 1); pick_pk(1, "a", "try", 1)
+    assert state()["try_a"] == 1 and not state()["a"] and fails(open_pk, 1)
+    pick_pk(1, "b", "try", 1)
+    assert state()["try_a"] is None and state()["try_b"] == 1
+    pick_pk(1, "a", "set", 1); pick_pk(1, "a", "set", 1)
+    assert state()["a"] == 1 and state()["try_b"] is None
+    assert fails(pick_pk, 1, "a", "set", 2) and fails(pick_pk, 1, "b", "try", 1) and fails(pick_pk, 1, "b", "try", 9)
+    pick_pk(1, "b", "spin"); win = state(True)["win"]["b"]; pick_pk(1, "b", "spin")      # 連點兩下「抽」只抽一次
+    assert state()["spin"] == "b" and fails(pick_pk, 1, "a", "clear") and fails(pick_pk, 1, "a", "spin") and fails(pick_pk, 1, "ab", "spin")
+    assert win in (2, 3) and state(True)["win"] == {"b": win} and state()["b"] is None and "win" not in state() and fails(open_pk, 1)
+    with read() as c:
+        assert my_side(c, active_round(c), win) is None
+    clock[0] += PK_DRAW
+    assert state()["b"] == win and state()["spin"] is None and fails(pick_pk, 1, "ab", "spin")
+    got = Counter()
+    for _ in range(600):
+        pick_pk(1, "b", "clear"); pick_pk(1, "b", "spin"); clock[0] += PK_DRAW
+        got[state()["b"]] += 1
+    assert set(got) == {2, 3} and min(got.values()) > 220, got
+    both = Counter()
+    for _ in range(900):                                                           # 兩邊一起抽：不會同一個人，六種組合都會出現
+        pick_pk(1, "a", "clear"); pick_pk(1, "b", "clear"); pick_pk(1, "ab", "spin")
+        assert state()["a"] is state()["b"] is None and fails(open_pk, 1)
+        clock[0] += PK_DRAW
+        both[state()["a"], state()["b"]] += 1
+    assert len(both) == 6 and all(a != b for a, b in both) and min(both.values()) > 90, both
+    pick_pk(1, "a", "clear"); pick_pk(1, "b", "clear"); pick_pk(1, "a", "set", 1); pick_pk(1, "b", "set", 2)
+    open_pk(1)
+    with read() as c:
+        r = active_round(c)
+        assert (r["status"], r["player_a"], r["option_a"]) == ("open", 1, "甲") and (r["player_b"], r["option_b"]) == (2, "乙")
+        assert my_side(c, r, 1) == "A" and pk_pick(c, r) is None
+    void_round(1); create_round("pk", "tap"); pick_pk(2, "a", "spin"); void_round(2); create_round("pk", "tap")      # 抽到一半作廢，下一場從頭選
+    assert state()["spin"] is None and fails(pick_pk, 2, "a", "spin")
+    print("選手怎麼選：正常", dict(got))

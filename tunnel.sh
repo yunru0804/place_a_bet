@@ -12,4 +12,9 @@ fi
 mkdir -p instance
 echo "$NGROK_URL" > instance/public_url.txt
 echo "對外網址：$NGROK_URL"
-exec ngrok http 8000 --url "$NGROK_URL" --log stdout --log-level warn
+# .env 有 NGROK_AUTHTOKEN 就不讀這台電腦的 ngrok 設定檔，不然設定檔裡的 token 會蓋過它
+if [ -n "$NGROK_AUTHTOKEN" ]; then
+  echo 'version: "3"' > instance/ngrok.yml
+  conf=(--config instance/ngrok.yml)
+fi
+exec ngrok http 8000 --url "$NGROK_URL" $conf --log stdout --log-level warn

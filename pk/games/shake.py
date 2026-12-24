@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import deque
+from fractions import Fraction
 
 from pk.base import TeamGame, winner
 
@@ -11,11 +12,10 @@ class ShakeGame(TeamGame):
     目標 = 隊伍人數 × PER_MEMBER（3 人 300、4 人 400）。先達標的隊贏。"""
 
     key = "shake"
-    title = "🍾 開香檳"
-    description = (
-        "全員猛搖手機，把香檳搖到泡沫要噴出來！"
-        "先把瓶子搖爆的隊贏，勝隊每人 +1000 點。"
-    )
+    title = "開香檳"
+    LENGTH_FMT = "每人大約搖 {} 下"
+    how = "拿穩手機用力搖，全隊一起搖"
+    win = "香檳先噴出來的隊贏"
     order = 30
     PER_MEMBER = 100
     SETTING = {"attr": "PER_MEMBER", "label": "每人要搖幾下", "fmt": "每人 {} 下", "default": 100, "min": 30, "max": 500}
@@ -72,7 +72,7 @@ class ShakeGame(TeamGame):
       const h = Math.max(s.heat.A, s.heat.B);
       if (h >= 0.88) return '要爆了——！！';
       if (h >= 0.65) return '泡沫往上衝！';
-      return '🍾 用力搖！';
+      return '用力搖！';
     },
     panels(s) {
       const p = {};
@@ -83,7 +83,7 @@ class ShakeGame(TeamGame):
         else if (h >= 0.65) sub = '氣泡狂湧…';
         else if (h >= 0.35) sub = '開始起泡';
         if (s.phase === 'done' && s.mvp && s.mvp[k]) sub = `搖最兇：${s.mvp[k].name}`;
-        p[k] = {big: h >= 1 ? '💥' : (h >= 0.88 ? '🫧' : '🍾'), sub};
+        p[k] = {big: h >= 1 ? '爆開' : (h >= 0.88 ? '快噴了' : `${Math.round(h * 100)}%`), sub};
       }
       return p;
     },
@@ -92,7 +92,7 @@ class ShakeGame(TeamGame):
         const bot = k => {
           const cls = $('panel-' + k).className.match(/team-\w+/)?.[0] || '';
           return `<div class="champ-bot ${cls}" id="champ-${k}" data-k="${k}">` +
-            `<div class="champ-cork" id="cork-${k}">🍾</div>` +
+            `<div class="champ-cork" id="cork-${k}"></div>` +
             `<div class="champ-glass"><div class="champ-fill" id="fill-${k}"><i class="champ-foam"></i></div></div>` +
             `<div class="champ-name">${esc(NAMES[k])}</div></div>`;
         };
@@ -140,7 +140,7 @@ class ShakeGame(TeamGame):
         if (hint) hint.textContent = s.phase === 'done' ? '開瓶了！'
           : httpBlocked ? 'iPhone 請狂點按鈕（http 不能搖晃）'
           : shakeDenied ? '動作權限被拒絕：比賽時請狂點按鈕，或關掉分頁重開連結再按「開啟搖晃」'
-          : shakeOn ? '已開啟搖晃！等倒數' : '先按「開啟搖晃」→ 選「允許」，等倒數';
+          : shakeOn ? '已開啟搖晃！等倒數' : '先按「開啟搖晃」→ 選「允許」';
         if (b) { b.disabled = s.phase === 'done'; b.textContent = s.phase === 'done' ? '結束' : (shakeOn || httpBlocked ? '等開始' : '開啟搖晃'); }
         return;
       }
@@ -161,7 +161,7 @@ class ShakeGame(TeamGame):
     def __init__(self, rnd, hub):
         super().__init__(rnd, hub)
         self.shakes = {"A": 0, "B": 0}
-        self.target = {s: self.size[s] * self.PER_MEMBER for s in "AB"}
+        self.heat = {"A": Fraction(0), "B": Fraction(0)}     # 搖到 1 就噴。每一下照當時的人數算，中途有人進來也不會往回掉
         self.per_user: dict[int, int] = {}
         self.recent: dict[int, deque] = {}
 
@@ -173,8 +173,7 @@ class ShakeGame(TeamGame):
         return out
 
     def public(self):
-        heat = {s: min(1.0, self.shakes[s] / self.target[s]) for s in "AB"}
-        d = {"heat": heat, "size": self.size}
+        d = {"heat": {s: min(1.0, float(self.heat[s])) for s in "AB"}, "size": self.size}
         if self.phase == "done":
             d["mvp"] = self.mvp()
         return d
@@ -182,7 +181,7 @@ class ShakeGame(TeamGame):
     def handle(self, side, data):
         if data.get("a") != "shake" or self.phase != "play":
             return
-        if self.shakes[side] >= self.target[side]:
+        if self.heat[side] >= 1:
             return
         now, uid = self.now(), self.uid
         recent = self.recent.setdefault(uid, deque())
@@ -194,26 +193,17 @@ class ShakeGame(TeamGame):
         self.per_user[uid] = self.per_user.get(uid, 0) + 1
         self.count_act(uid)
         self.shakes[side] += 1
+        self.heat[side] += Fraction(1, self.size[side] * self.PER_MEMBER)
         self.dirty = True
 
     async def run(self):
         await self.countdown()
         await self.set_phase("play")
-        while self.shakes["A"] < self.target["A"] and self.shakes["B"] < self.target["B"]:
+        while max(self.heat.values()) < 1:
             await asyncio.sleep(0.08)
             if self.dirty:
                 await self.push()
         await self.set_phase("done")
 
     def outcome(self):
-        a, b = self.shakes["A"], self.shakes["B"]
-        ta, tb = self.target["A"], self.target["B"]
-        if a >= ta and b >= tb:
-            w = winner(a / ta, b / tb)
-        elif a >= ta:
-            w = "A"
-        elif b >= tb:
-            w = "B"
-        else:
-            w = None
-        return w, a, b, "砰！軟木塞飛出去了！"
+        return winner(self.heat["A"], self.heat["B"]), self.shakes["A"], self.shakes["B"], "砰！軟木塞飛出去了！"

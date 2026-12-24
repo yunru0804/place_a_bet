@@ -136,6 +136,6 @@
     }
     if (!running) { running = true; requestAnimationFrame(loop); }
   }
-  window.fx = {celebrate};
+  window.fx = {celebrate, stop: () => { parts = []; }};      // stop：還在飄的馬上收掉
 })();
 </script>

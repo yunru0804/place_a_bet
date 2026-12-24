@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}聽廣告猜句子題庫{% endblock %}
+{% block content %}
+<header class="row-between">
+  <h1>聽廣告猜句子題庫</h1>
+  <div class="head-links"><a href="/admin" class="board-link">回後台</a></div>
+</header>
+
+{% for b in bad %}<p class="lose"><b>{{ b }}</b></p>{% endfor %}
+<section class="card clip-top" id="top" hidden>
+  <div class="clip-show" id="show"><div class="clip-tv" id="tv"></div></div>
+  <p class="center-text" id="say" role="status">按題目旁邊的「試播」，會照比賽的樣子播</p>
+  <div id="tapbox" hidden>
+    <p class="clip-taps" id="taps"></p>
+    <button type="button" class="primary" id="tap">每個字開始唱的時候按一下（或按空白鍵）</button>
+  </div>
+  <label class="check"><input type="checkbox" id="mask" checked> 蓋住會看到答案的地方</label>
+  <label class="check"><input type="checkbox" id="full"> 看答案（揭曉的樣子）</label>
+</section>
+
+<section class="card">
+  <h2>題目 <small class="muted" id="on-n"></small></h2>
+  <p class="muted small">關掉的題目不會出，選題的清單也看不到。這裡不會顯示答案。</p>
+  {% for c in clips %}
+  <form class="clip-time clip-one">
+    <input type="hidden" name="video" value="{{ c.video }}"><input type="hidden" name="was" value="{{ c.start }}">
+    <label class="check clip-use"><input type="checkbox" role="switch" name="use" value="1"{{ ' checked' if c.use }}><span>{{ c.product }}{% if c.demo %}<small>示範，隨機不會出</small>{% elif c.played %}<small>玩過</small>{% endif %}</span></label>
+    <button type="button" data-play="all">試播</button>
+    <details class="wide"><summary>調秒數、字幕</summary>
+      <button type="button" data-play="best">只播那一句</button>
+      <a class="clip-src" href="{{ c.url }}" target="_blank" rel="noopener">YouTube 原片</a>
+      <label class="wide">字幕全部延後幾秒（負的是提早） <input name="shift" type="number" step="0.05" min="-3" max="3" value="{{ c['shift'] }}" required></label>
+      <div class="wide clip-tap"><select name="row" aria-label="要對時間的那一行"></select><button type="button" data-tap>對這一行的時間</button></div>
+      <label>從幾秒播 <input name="play_from" type="number" step="any" min="0" value="{{ c['from'] }}" required></label>
+      <label>播到幾秒 <input name="play_to" type="number" step="any" min="0" value="{{ c['to'] }}" required></label>
+      <label>那一句開始 <input name="start" type="number" step="any" min="0" value="{{ c.start }}" required></label>
+      <label>那一句結束 <input name="end" type="number" step="any" min="0" value="{{ c.end }}" required></label>
+      <label class="wide">那一句每個字的秒數（最後多一個結束；空著就平均分） <input name="t" value="{{ c.t_text }}" autocomplete="off"></label>
+      <label class="wide">其他字幕，一行一句：開始-結束 文字（後面 @ 是每個字的秒數，可以不寫） <textarea name="lines" rows="4" spellcheck="false">{{ c.lines_text }}</textarea></label>
+      <label class="wide">蓋住的地方 <input name="cover" value="{{ c.cover_text }}" autocomplete="off"></label>
+      <label class="wide">字幕下緣在畫面的百分之幾 <input name="sub" type="number" step="any" min="20" max="100" value="{{ c['sub'] }}" required></label>
+      <details class="wide"><summary>看答案</summary><p class="wide">{{ c.answer }}{% if c.also %}（也算對：{{ c.also|join('、') }}）{% endif %}{% if c.source %}<br><span class="muted small">{{ c.source }}</span>{% endif %}</p></details>
+      <button type="submit" class="primary wide">存</button>
+    </details>
+    <p class="wide clip-note" role="status"></p>
+  </form>
+  {% endfor %}
+  <label class="check clip-tune"><input type="checkbox" id="tune"> 我要調秒數、字幕</label>
+</section>
+
+<section class="card">
+  <h2>怎麼用</h2>
+  <p class="muted small">對時間：勾「我要調秒數、字幕」，展開那一題，選一行，影片從前 2 秒開始播，每個字開始唱的時候按一下空白鍵，最後一個字唱完再按一下，馬上照新的時間播一次。滿意再按「存」。整題都差一點點的話，改「字幕全部延後幾秒」就好。</p>
+  <p class="muted small">蓋住的地方：左,上,寬,高@從幾秒-到幾秒，前四個是佔畫面的 %，例如 0,84,100,16@10.8-14.6，斜的在後面加 /幾度，好幾塊用空格隔開。沒寫秒數就是那一句前後各多 0.5 秒。bottom = 最下面放字幕的那一條，none = 不用蓋。</p>
+  <p class="muted small">影片這一段自己有字幕：寫「1-10.8」不寫文字，那一段就不放我們的字幕。</p>
+  <p class="muted small">在大螢幕那台電腦試：Chrome 先登入有 Premium 的 YouTube，這裡就不該出現廣告。活動前每一題都看過一次。</p>
+  <h2>加題目</h2>
+  <p class="muted small">在網站的資料夾執行（不用重開網站）：</p>
+  <p class="clip-cmd">python3 tools/add_clip.py "YouTube 網址" 那一句開始秒 結束秒 "答案" --product "什麼廣告"</p>
+</section>
+{% endblock %}
+{% block scripts %}
+{% include "_sfx.html" %}
+{% include "_yt.html" %}
+<script>
+(() => {
+  const $ = id => document.getElementById(id), say = t => $('say').textContent = t;
+  let player = null, video = '', ready = false, next = null, answer = '', tapping = null;
+  const full = () => player && player.answer($('full').checked ? answer : '');
+  $('mask').addEventListener('change', e => $('show').classList.toggle('bare', !e.target.checked));
+  $('full').addEventListener('change', full);
+
+  // 檢查（還沒存的數字也可以）：伺服器回傳播放器要的東西
+  const check = async (f, save, said = '存好了') => {
+    const body = new URLSearchParams(new FormData(f)); body.delete('row'); body.set('use', f.use.checked ? '1' : '0'); body.set('save', save ? '1' : '0');
+    let d; try { const r = await fetch('/admin/clips/save', {method: 'POST', body}); d = r.redirected ? {error: '登入過期了，請重新整理這一頁'} : await r.json(); } catch (e) { d = {error: '連不上網站'}; }
+    if (d.detail) d.error = '有欄位不是數字';
+    const note = f.querySelector('.clip-note'); note.textContent = d.error || (save ? said : ''); note.classList.toggle('lose', !!d.error);
+    if (d.error) return null;
+    f.lines.value = d.lines;
+    if (save) f.was.value = d.was;
+    const at = f.row.selectedIndex; f.row.replaceChildren(...d.rows.map((r, i) => new Option(i === d.rows.length - 1 ? '要猜的那一句' : r.text || '（影片自己的字幕）', i))); f.row.selectedIndex = at < 0 ? d.rows.length - 1 : at;
+    return d;
+  };
+  const go = (d, play) => {
+    $('top').hidden = false;                                 // 同一支影片不用重新載入
+    player = player || clipPlayer($('tv'), (what, code) => {
+      if (what === 'ready') { ready = true; next(); }
+      else if (what === 'playing') say(tapping ? '跟著按' : '播放中');
+      else if (what === 'ended') {
+        if (tapping && tapping.n - tapping.t.length === 1) return press(tapping.end);      // 影片播到底了，只差最後一下
+        if (tapping) stopTap('影片播完了，還少按 ' + (tapping.n - tapping.t.length) + ' 下，再試一次'); else say('播完了');
+      }
+      else say(what === 'error' ? `播不出來（代碼 ${code}）：這支影片不能放在網頁上或已經下架，要換一支` : '播不動：再按一次');
+    });
+    answer = d.answer; full(); next = play; $('show').scrollIntoView({block: 'start'});
+    if (video === d.clip.video && ready) { player.swap(d.clip); play(); }
+    else { video = d.clip.video; ready = false; say('影片準備中（有廣告的話會等它播完）'); player.load(d.clip); }
+  };
+
+  // 對時間：每個字開始按一下，最後一個字唱完再按一下
+  const show = () => { $('taps').innerHTML = ''; tapping.words.forEach((w, i) => { const e = document.createElement('i'); e.textContent = tapping.last ? '●' : w; e.className = i < tapping.t.length ? 'on' : ''; $('taps').append(e); }); };
+  const stopTap = text => { tapping = null; $('tapbox').hidden = true; say(text); };
+  const press = (end = 0) => {
+    if (!tapping || !end && !player.on) return;
+    const a = tapping.t, t = end ? Math.max(end, +(a.at(-1) + .2).toFixed(2)) : +player.time().toFixed(2); if (a.length && t <= a.at(-1)) return;
+    a.push(t); show();
+    if (a.length < tapping.n) return;
+    const {f, row, last, shift} = tapping, real = a.map(v => +(v - shift).toFixed(2));          // 存的是還沒延後的秒數
+    if (last) { f.t.value = real.join(' '); f.start.value = real[0]; f.end.value = real.at(-1); }
+    else { const L = f.lines.value.split('\n'); L[row] = `${real[0]}-${real.at(-1)} ${tapping.text} @${real.join(' ')}`; f.lines.value = L.join('\n'); }
+    stopTap('照新的時間播一次');
+    check(f, false).then(d => { if (d) go(d, () => player.play('all', Math.max(0, a[0] - 2), a.at(-1) + .5)); else say('新的時間有問題，看下面紅字'); });
+  };
+  $('tap').addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+  document.addEventListener('keydown', e => { if (tapping && e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); } });
+
+  const forms = [...document.querySelectorAll('.clip-time')], count = () => $('on-n').textContent = `開著 ${forms.filter(f => f.use.checked).length}／${forms.length} 題`;
+  count();
+  forms.forEach(f => {
+    check(f, false);
+    f.addEventListener('submit', e => { e.preventDefault(); check(f, true).finally(() => f.querySelector('[type=submit]').disabled = false); });
+    f.use.addEventListener('change', async () => { if (!await check(f, true, '')) f.use.checked = !f.use.checked; count(); });
+    f.addEventListener('click', async e => {
+      const b = e.target.closest('[data-play], [data-tap]'); if (!b) return;
+      if (tapping) stopTap('');
+      const d = await check(f, false); if (!d) return;
+      if (b.dataset.play) return go(d, () => player.play(b.dataset.play));
+      const row = f.row.selectedIndex, r = d.rows[row], last = row === d.rows.length - 1;
+      if (!r.tap.length) return say('這一段沒有字，不用對時間');
+      const l = d.clip.lines.filter(x => last ? x.g : !x.g)[last ? 0 : row];
+      tapping = {f, row, last, text: r.text, words: r.tap, n: r.tap.length + 1, t: [], end: l.end, shift: +f.shift.value}; show(); $('tapbox').hidden = false; document.activeElement.blur();
+      go(d, () => player.play('all', Math.max(0, l.u[0][1] - 2), l.end + 3));
+    });
+  });
+})();
+</script>
+{% endblock %}

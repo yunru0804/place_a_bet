@@ -18,6 +18,13 @@
      某幾格畫壞了可以先借別格用：{"replace": {"jump_rope_6": "jump_rope_4"}}
 優先順序：C → B → A。
 
+選填的選角動作（fight 準備出拳、rage 發火），輸出多接在後面：只有 fight 是 13 列，
+有 rage 是 14 列（沒放 fight 就用側面勝利補）：
+  picture/<名字>_fight.png、<名字>_rage.png（一列 8 格，朝左，不用自己切），
+  或放在每格一張的資料夾裡：fight_1.png～fight_8.png、rage_1.png～rage_8.png
+  （static/DS_party/<名字>/frames/ 也可以；那裡的 12 個基本動作先用 import_party.py 轉）。
+  只放這兩種、沒放 A／B／C 時，直接加到現有的 static/chars/<名字>.png，原本 12 個動作照舊。
+
 做的事：
   1. 去背景：從圖片四邊取背景色（深藍、白都行），把連到邊緣、顏色接近的部分變透明；
      已經是透明背景的圖會跳過這步
@@ -27,6 +34,8 @@
   4. 輸出一列 8 格、12 列：待機、拔河、跳繩、開香檳、勝利、失敗、正面待機、正面勝利、思考、點擊、說話、唱歌
 沒有待機：用開香檳第 1 格輕輕上下呼吸代替；沒有勝利／失敗：用待機代替；沒有正面：用側面代替。
 """
+
+from __future__ import annotations        # macOS 內建的 Python 3.9 也能跑
 
 import json
 import sys
@@ -41,6 +50,7 @@ OUT = ROOT / "static" / "chars"
 CW, CH, COLS = 96, 116, 8
 ROW_KEYS = ["idle", "tug", "jump", "shake", "win", "lose", "idle_front", "win_front",
             "think_front", "tap_front", "talk_front", "sing_front"]  # 網站依這個順序取列（app.py 的 SPRITE_ROWS）
+EXTRA_KEYS = ["fight", "rage"]                 # 選填，接在第 12、13 列
 EXTS = (".png", ".webp", ".jpg", ".jpeg")
 
 
@@ -487,12 +497,167 @@ def save_sheet(name: str, rows: dict[str, list[Image.Image]], fw: int, fh: int, 
     sheet.save(path, optimize=True)
     # k：圖的密度是網站 1 倍大小的幾倍（插畫風 2 倍、像素角色 1 倍），網站顯示時會除回來
     meta = {"k": max(1, round(fh / BASE_H)), "rope": rope_fraction(rows["tug"], fh)}
+    meta |= {x: v for x, v in json.loads(old.read_text(encoding="utf-8")).items() if x in ("fist", "face", "up")} if (old := OUT / f"{name}.json").exists() else {}      # 手動調過的不要洗掉
     (OUT / f"{name}.json").write_text(json.dumps(meta), encoding="utf-8")
     print(f"  顯示倍率 {meta['k']}、拔河繩子高度 {meta['rope']}")
     return path
 
 
+# ---------------- 選填的選角動作 ----------------
+
+def eight_people(a: np.ndarray) -> list[np.ndarray]:
+    """一列圖 → 8 格。不用 cells_of_row：出拳、火焰比站著寬很多，那邊會把站著的格子當成雜點併掉，
+    再平均切就會切到拳頭。這裡夠高、又不是細碎一點點的才算人（其他是火花），數不到剛好 8 個人就停下來，不硬切。"""
+    m = a[..., 3] > 40
+    proj = m.sum(0)
+    bs = bands(np.where(proj > max(1, proj.max() * 0.01), proj, 0), max(2, len(proj) // 200))
+    size = [(int(m[:, x0:x1].any(1).sum()), int(proj[x0:x1].sum())) for x0, x1 in bs]      # 高度、面積
+    tall, big = (max(v, default=0) for v in (list(zip(*size)) or [(), ()]))
+    people = [b for b, (h, n) in zip(bs, size) if h > tall * 0.45 and n > big * 0.05]
+    if len(people) != COLS:
+        raise SystemExit(f"數到 {len(people)} 個人，需要剛好 {COLS} 個：格數不對，或相鄰兩格黏在一起，請重新生成。")
+    for b in bs:                               # 飛出去的火花算給最近的人
+        if b not in people:
+            p = min(people, key=lambda p: max(p[0] - b[1], b[0] - p[1]))
+            p[:] = min(p[0], b[0]), max(p[1], b[1])
+    return [a[:, x0:x1] for x0, x1 in people]
+
+
+def check_bg(name: str, img: Image.Image) -> None:
+    """衣服跟背景太像（牛仔褲配深藍底）去背會把腿挖掉：先拿現有的待機圖貼在同色背景上試一次，會破就停下來。"""
+    a = np.array(img.convert("RGBA"))
+    edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    path = OUT / f"{name}.png"
+    if not path.exists() or (edge[:, 3] < 20).mean() > 0.6:      # 新角色沒得比；已經去背的不用查
+        return
+    old = Image.open(path).convert("RGBA")
+    n = json.loads(path.with_suffix(".json").read_text(encoding="utf-8")).get("rows", len(ROW_KEYS))
+    idle = old.crop((0, 0, old.width, old.height // n))
+    test = Image.new("RGBA", (idle.width + 8, idle.height + 8), (*np.median(edge[:, :3], axis=0).astype(int).tolist(), 255))
+    test.alpha_composite(idle, (4, 4))
+    lost = (remove_bg(test)[4:-4, 4:-4, 3][np.array(idle)[..., 3] > 0] == 0).mean()
+    if lost > 0.03:
+        raise SystemExit(f"{name} 身上約 {lost:.0%} 的顏色跟這張圖的背景太像，去背會破洞。"
+                         "請把背景改成綠色 #00B140 重新生成。")
+
+
+def load_extra(name: str) -> dict[str, list[np.ndarray]]:
+    """有放的選填動作，每種 8 格、已去背、朝右。"""
+    folder = SRC / f"{name}_frames"
+    cfg = next((json.loads(p.read_text(encoding="utf-8"))
+                for p in (folder / "config.json", folder / "frames" / "config.json") if p.exists()), {})
+    dirs = ((folder / "frames", cfg.get("face") == "left"), (folder, cfg.get("face") == "left"),
+            (ROOT / "static" / "DS_party" / name / "frames", True))
+    out = {}
+    for k in EXTRA_KEYS:
+        flip = True
+        if p := find(name, k):
+            print(f"  {p.name} → {k}")
+            img = Image.open(p)
+            check_bg(name, img)
+            cells = eight_people(remove_bg(img))
+        else:
+            d, flip = next(((d, f) for d, f in dirs if (d / f"{k}_1.png").exists()), (None, True))
+            if d is None:
+                continue
+            files = [d / f"{k}_{i}.png" for i in range(1, COLS + 1)]
+            if lost := [f.name for f in files if not f.exists()]:
+                raise SystemExit(f"{k} 少了：{'、'.join(lost)}")
+            print(f"  {d.relative_to(ROOT)}/{k}_1～{COLS}.png → {k}")
+            cells = [remove_bg(Image.open(f)) for f in files]
+        out[k] = [np.ascontiguousarray(a[:, ::-1]) if flip else a for a in cells]
+    return out
+
+
+def merge_colors(sheet: Image.Image, limit=255) -> Image.Image:
+    """存成 256 色（1 色透明），做法是反覆把最像的兩色併成一色。
+    不用 import_party 的 to_palette：它會整張重新選色，原本動作的色紙、香檳瓶會走色，重跑幾次更明顯。"""
+    a = np.array(sheet)
+    solid = a[..., 3] > 0
+    colors, idx, n = np.unique(a[solid][:, :3], axis=0, return_inverse=True, return_counts=True)
+    c = colors.astype(np.int64)
+    dist = ((c[:, None] - c[None]) ** 2).sum(-1).astype(float)
+    np.fill_diagonal(dist, np.inf)
+    to = np.arange(len(c))
+    for _ in range(len(c) - limit):
+        i, j = sorted(divmod(int(dist.argmin()), len(c)), key=lambda v: -n[v])     # 留用得比較多的 i
+        to[to == j] = i
+        n[i] += n[j]
+        dist[j] = dist[:, j] = np.inf
+    used, slot = np.unique(to, return_inverse=True)
+    px = np.full(solid.shape, 255, np.uint8)
+    px[solid] = slot.reshape(-1)[idx.reshape(-1)]
+    out = Image.fromarray(px, "P")
+    out.putpalette((colors[used].reshape(-1).tolist() + [0] * 768)[:765] + [0, 0, 0])
+    return out
+
+
+def add_extra(path: Path, extra: dict[str, list[np.ndarray]]) -> None:
+    """把選填動作接到現有角色圖的第 12、13 列。身高、腳底位置照現有的待機第 1 格；
+    手臂或火焰放不下時把每一格一起加大（左右對稱、往上加），原本的動作在網站上的大小和位置不變。"""
+    from import_party import alpha, body_x, resize, stand_height, to_palette      # 它會 import 這支，放最上面會互相卡住
+    old = Image.open(path)
+    paletted = old.mode == "P"                 # import_party.py 轉的是 256 色；維持 256 色，檔案才不會變成三、四倍大
+    old = old.convert("RGBA")
+    meta_path = path.with_suffix(".json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    k, n = meta["k"], meta.get("rows", len(ROW_KEYS))
+    fw, fh = old.width // COLS, old.height // n
+    stand = alpha(np.array(old.crop((0, 0, fw, fh))))
+    pad = fh - 1 - int(np.where(stand.any(1))[0][-1])
+    half, up, new = -(-fw // 2), fh, {}
+    for key, cells in extra.items():
+        bodies = [drop_fragments(a, keep=.35) for a in cells]
+        scale = stand_height(stand) / stand_height(alpha(bodies[0]))
+        masks = [alpha(resize(a, scale)) for a in bodies]
+        ys = [int(np.where(m.any(1))[0][-1]) + 1 for m in masks]
+        if key == "rage":                      # 火焰會畫到腳底下，地面看第 1 格（還沒冒火）
+            ys = [ys[0]] * COLS
+        new[key] = []
+        for a, m, y in zip(bodies if key == "fight" else cells, masks, ys):     # 出拳只留人，發火保留特效
+            a, x = resize(a, scale), body_x(m)
+            r, c = np.where(alpha(a)[:y + pad])
+            half = max(half, -(-(max(x - c.min(), c.max() + 1 - x) + k) // k) * k)
+            up = max(up, -(-(y - r.min() + pad + k) // k) * k)
+            new[key].append((a, x, y))
+    rows = len(ROW_KEYS) + (2 if "rage" in new or n == 14 else 1)      # 沒有 rage 就不補：網站會用出拳架勢加火焰
+    sheet = Image.new("RGBA", (half * 2 * COLS, up * rows))
+    for r in range(rows):
+        key = (ROW_KEYS + EXTRA_KEYS)[r]
+        src = r if r < n else ROW_KEYS.index("win")
+        for i in range(COLS):
+            cell = Image.new("RGBA", (half * 2, up))
+            if key in new:
+                a, x, y = new[key][i]
+                cell.paste(Image.fromarray(a, "RGBA"), (half - x, up - pad - y))
+            else:
+                cell.paste(old.crop((i * fw, src * fh, (i + 1) * fw, (src + 1) * fh)), (half - fw // 2, up - fh))
+            sheet.paste(cell, (i * half * 2, r * up))
+    if paletted:
+        for key in new:                        # 新的列先減到 256 色，合併才不會太慢
+            box = (0, (r := EXTRA_KEYS.index(key) + len(ROW_KEYS)) * up, sheet.width, (r + 1) * up)
+            sheet.paste(to_palette(sheet.crop(box)).convert("RGBA"), box)
+        merge_colors(sheet).save(path, optimize=True, transparency=255)
+    else:
+        sheet.save(path, optimize=True)
+    meta |= {"rope": round((up - fh + meta["rope"] * fh) / up, 3), "rows": rows}
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    print(f"  加上 {'、'.join(extra)} → {rows} 列，每格 {half * 2}×{up}")
+
+
 def build(name: str) -> Path:
+    extra = load_extra(name)
+    path = OUT / f"{name}.png"
+    has_base = any(find(name, k) for k in ("sheet", "tug", "jump", "shake")) or \
+        any((SRC / f"{name}_frames").rglob("tug*_1.*"))
+    if has_base or not (extra and path.exists()):
+        path = build_base(name)
+    if extra:
+        add_extra(path, extra)
+    return path
+
+
+def build_base(name: str) -> Path:
     folder = SRC / f"{name}_frames"
     if folder.is_dir():
         # 新版資料夾：圖放在 <名字>_frames/frames/，旁邊另有 sheets/（整張圖，用不到）

@@ -1,6 +1,6 @@
 {# 音效：用 Web Audio 即時合成，不需要音檔。window.sfx.play('名稱')。
    iPhone 規定要使用者點過畫面後才能出聲，所以第一次點擊時解鎖。右下角可以靜音。 #}
-<button type="button" class="sfx-toggle" id="sfx-toggle" aria-label="音效開關">🔊</button>
+{% from "_icon.html" import icon %}<button type="button" class="sfx-toggle" id="sfx-toggle" aria-label="音效開關">{{ icon('volume') }}{{ icon('mute') }}</button>
 <script>
 (() => {
   const store = {
@@ -10,7 +10,7 @@
   const AC = window.AudioContext || window.webkitAudioContext;
   let ctx = null, muted = store.get('sfx_off') === '1', last = {};
   const btn = document.getElementById('sfx-toggle');
-  const paint = () => { btn.textContent = muted ? '🔇' : '🔊'; btn.classList.toggle('off', muted); };
+  const paint = () => { btn.classList.toggle('off', muted); };
   paint();
 
   const unlock = () => {
@@ -58,6 +58,7 @@
     jump:  t => tone(330, t, 0.16, {type: 'square', vol: 0.09, to: 880}),
     fizz:  t => noise(t, 0.09, {vol: 0.12, freq: 3200, q: 1.5}),
     beep:  t => tone(660, t, 0.12, {type: 'square', vol: 0.08}),
+    alarm: t => { tone(1175, t, 0.05, {type: 'square', vol: 0.08}); tone(1568, t + 0.05, 0.06, {type: 'square', vol: 0.08}); },      // 聽廣告：那一句要來了
     go:    t => tone(1320, t, 0.25, {type: 'square', vol: 0.09}),
     bad:   t => tone(180, t, 0.3, {type: 'sawtooth', vol: 0.1, to: 90}),
     coin:  t => { tone(988, t, 0.08, {type: 'square', vol: 0.08}); tone(1319, t + 0.08, 0.22, {type: 'square', vol: 0.08}); },

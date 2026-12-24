@@ -1,0 +1,37 @@
+{# 彈幕飄過去：大螢幕（screen.html）、聽廣告的手機（pk/games/listen.py）共用 #}
+<script>
+// box 有幾行高就飄幾行；cross = 飄過一個框寬要幾毫秒。回傳的函式：來一則就叫一次
+window.dmFly = (box, cross) => {
+  const lanes = Array(8).fill(0), LATE = 8000;      // 排隊太久的就不播了
+  const COLORS = ['#fff', '#ffe45c', '#7df0ff', '#8dff9e', '#ffb3e6', '#ffc27a', '#cdbcff'];      // 都是亮色，深色底才看得清楚；要換也挑亮的
+  let last = -1, hue = 0;
+  const fly = m => {
+    const same = m.again && [...box.children].findLast(e => e.dataset.text === m.text);
+    if (same) {                    // 很多人按同一句：後面先跳 ×2、×3，要不要另外飄一則由伺服器決定（DM_SAME）
+      const n = same.querySelector('i') || same.appendChild(document.createElement('i'));
+      n.textContent = '×' + (same.dataset.n = +(same.dataset.n || 1) + 1);
+      return n.animate([{transform: 'scale(1.4)'}, {transform: 'none'}], {duration: 250, easing: 'ease-out'});
+    }
+    const e = document.createElement('div');
+    if (!m.name) e.dataset.text = m.text;
+    e.className = 'dm-one' + (m.team ? ' team-' + m.team : '');
+    e.style.color = COLORS[hue = (hue + 1 + Math.random() * (COLORS.length - 1) | 0) % COLORS.length];      // 隨機，不跟上一則同色
+    if (m.name) { const b = document.createElement('b'); b.textContent = m.name; e.append(b); }
+    e.append(m.text); box.append(e);
+    // 每一則速度相同，同一行等前一則完全進來才放下一則，所以不會疊在一起
+    const W = box.clientWidth, w = e.offsetWidth, h = e.getBoundingClientRect().height, v = W / cross, now = document.timeline.currentTime;
+    if (!W) return e.remove();                                       // 框收起來了
+    const free = lanes.slice(0, Math.round(box.clientHeight / h)).map(t => Math.max(t, now)), at = Math.min(...free);
+    const open = free.flatMap((t, k) => t === at ? k : []), other = open.filter(k => k !== last), from = other.length ? other : open;      // 有空的幾行隨機挑，不跟上一則同一行，高高低低才好看
+    const i = from[Math.random() * from.length | 0];
+    if (at - now > LATE) return e.remove();
+    lanes[last = i] = at + (w + 24) / v;
+    e.style.top = `${i * h}px`;
+    const a = e.animate([{transform: `translateX(${W}px)`}, {transform: `translateX(${-w}px)`}], {duration: (W + w) / v, delay: at - now, fill: 'both'});
+    a.startTime = now;               // 都照同一個時鐘走：畫面卡住一下，後面的也不會追上來疊在一起
+    a.onfinish = () => e.remove();
+  };
+  fly.clear = () => { box.replaceChildren(); lanes.fill(0); };
+  return fly;
+};
+</script>

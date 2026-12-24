@@ -1,16 +1,20 @@
 import asyncio
+import random
 
 from pk.base import BaseGame, winner
 
 
 class StopwatchGame(BaseGame):
-    """停錶：多回合目標秒數，碼表短暫顯示後隱藏，累計差距小的贏。"""
+    """停錶：每回合隨機一個目標秒數，碼表短暫顯示後隱藏，累計差距小的贏。"""
     key = "stopwatch"
-    title = "⏱ 停錶挑戰"
-    description = "每回合在目標秒數按停（5、10、20 秒…，碼表 2 秒後消失），累計差距小的贏"
+    title = "停錶挑戰"
+    tag = "時間感"
+    LENGTH_FMT = "共 {} 回合（隨機 5～13 秒）"
+    how = "看目標幾秒，心裡默數，到了就按 STOP"
+    win = "碼表 2 秒後消失，按得最準的贏"
     order = 30
-    TARGETS_MS = (5000, 10000, 20000)
-    TARGET_POOL_MS = (5000, 10000, 20000, 8000, 15000, 12000, 25000, 30000)   # 回合數加多時依序往後取
+    TARGET_S = range(5, 14)          # 目標秒數從這裡抽，同一場不重複，所以回合數不能比它多
+    ROUNDS = 3
     SETTING = {"attr": "ROUNDS", "label": "回合數", "fmt": "{} 回合", "default": 3, "min": 1, "max": 8}
     SHOW_MS = 2000
     EXTRA = 8.0
@@ -34,6 +38,12 @@ class StopwatchGame(BaseGame):
       }
       return p;
     },
+    round(s) {
+      if (s.phase !== 'round_end') return null;
+      const off = k => s.stopped[k] === null ? Infinity : Math.abs(s.stopped[k] - s.target), a = off('A'), b = off('B');
+      if (a === b && a < Infinity) return null;
+      return Object.fromEntries([['A', a, b], ['B', b, a]].map(([k, me, he]) => [k, [me < he, me === Infinity ? '沒按到' : `差 ${sec(me)} 秒`]]));
+    },
     render(s) {
       if (s.phase === 'run' && changed('phase', 'round_no')) { runStart = recvAt; myStop = null; myStopRound = s.round_no; }
       if (!$('clock')) {
@@ -46,7 +56,7 @@ class StopwatchGame(BaseGame):
           send({a: 'stop', ms: myStop}); buzz(30); G.stopwatch.render(st);
         });
       }
-      $('swtarget').textContent = s.round_no ? `🎯 目標 ${s.target / 1000} 秒` : '';
+      $('swtarget').innerHTML = `數到<b>${s.target / 1000}</b>秒`;
       const b = $('stopbtn');
       if (b) {
         const stopped = myStop !== null && myStopRound === s.round_no;
@@ -54,39 +64,38 @@ class StopwatchGame(BaseGame):
         b.textContent = stopped ? '已按停！' : (s.phase === 'run' ? 'STOP' : (s.phase === 'done' ? '結束' : '準備…'));
       }
       const c = $('clock');
-      if (s.phase === 'countdown') { c.textContent = '0.00'; c.classList.remove('hidden-time'); }
-      else if (s.phase === 'round_end' || s.phase === 'done') { c.textContent = sec(s.target); c.classList.remove('hidden-time'); }
+      if (s.phase !== 'run') { c.textContent = ''; c.classList.remove('hidden-time'); }
     },
     tick(now) {
       const c = $('clock');
-      if (!c || !st || st.phase !== 'run') return;
+      if (!c || !st) return;
+      if (st.phase === 'countdown') c.textContent = st.wait ? '' : count.textContent;      // 3、2、1 放在目標下面，開始前就看得到要數幾秒
+      if (st.phase !== 'run') return;
       const ms = now - runStart;
       const hide = (myStop !== null && myStopRound === st.round_no) || ms >= st.show_ms;
-      c.textContent = hide ? '?.??' : sec(ms);
+      c.textContent = hide ? '碼表藏起來了，心裡數' : sec(ms);
       c.classList.toggle('hidden-time', hide);
     },
   };
 """
 
-    def apply_setting(self, value):
-        self.TARGETS_MS = self.TARGET_POOL_MS[:int(value)]
-
     def __init__(self, rnd, hub):
         super().__init__(rnd, hub)
+        self.targets = [s * 1000 for s in random.sample(self.TARGET_S, self.ROUNDS)]
         self.round_no = 0
         self.stopped = {"A": None, "B": None}
         self.history = []
         self.total = {"A": 0, "B": 0}
 
     def target(self):
-        return self.TARGETS_MS[self.round_no - 1] if self.round_no else self.TARGETS_MS[0]
+        return self.targets[max(self.round_no, 1) - 1]
 
     def err(self, ms, target):
         return self.MISS_PENALTY_MS if ms is None else abs(ms - target)
 
     def public(self):
         reveal = self.phase in ("round_end", "done")
-        return {"round_no": self.round_no, "rounds": len(self.TARGETS_MS), "target": self.target(),
+        return {"round_no": self.round_no, "rounds": len(self.targets), "target": self.target(),
                 "show_ms": self.SHOW_MS, "history": self.history, "total": self.total,
                 "stopped": {s: (v if reveal else v is not None) for s, v in self.stopped.items()}}
 
@@ -102,7 +111,7 @@ class StopwatchGame(BaseGame):
         self.mark()
 
     async def run(self):
-        for i, target in enumerate(self.TARGETS_MS):
+        for i, target in enumerate(self.targets):
             self.round_no = i + 1
             self.stopped = {"A": None, "B": None}
             if i == 0:

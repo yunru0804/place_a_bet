@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}結算・選禮物{% endblock %}
+{% block app_title %}CT賭場後台{% endblock %}
+{% block content %}
+{% macro step(name, label, cls='', sure='') %}
+  <form method="post" action="/admin/finale/step/{{ name }}"><button type="submit" class="{{ cls }}"{% if sure %} data-sure="{{ sure }}"{% endif %}>{{ label }}</button></form>
+{% endmacro %}
+{% macro turn(at, label, cls='', sure='') %}
+  <form method="post" action="/admin/finale/turn"><input type="hidden" name="at" value="{{ at }}"><button type="submit" class="{{ cls }}"{% if sure %} data-sure="{{ sure }}"{% endif %}>{{ label }}</button></form>
+{% endmacro %}
+{% macro tags(g) %}{% for t in g.tags %}#{{ t }} {% endfor %}{% endmacro %}
+{% macro price(g) %}${{ '{:,}'.format(g.price) }}{% endmacro %}
+{% set left = f.gifts|rejectattr('taker')|list %}
+<header class="row-between">
+  <h1>結算・選禮物</h1>
+  <div class="head-links">
+    <a href="/admin" class="board-link">‹ 後台</a>
+    <a href="/admin/screen" target="_blank" class="board-link">大螢幕</a>
+  </div>
+</header>
+
+<ol class="steps">
+  {% set at = {'': 1 if f.gifts else 0, 'rank': 2, 'pick': 2, 'table': 3, 'end': 4}[f.stage] %}
+  {% for s in ['禮物清單', '結算', '選禮物', '總表'] %}<li class="{{ 'now' if loop.index0 == at else ('past' if loop.index0 < at) }}">{{ s }}</li>{% endfor %}
+</ol>
+
+{% macro gifts_card(fold=false) %}
+<section class="card">
+  <{{ 'details' if fold else 'div' }}>
+  {% if fold %}<summary class="fin-fold">補禮物、改禮物</summary>{% else %}<h2>禮物清單　{{ f.gifts|length }} 份</h2>{% endif %}
+  {% if bad %}
+  <div class="fin-bad" role="alert"><b>{{ '收下 %d 份，' % saved if saved else '' }}下面 {{ bad|length }} 行看不懂，改好再送一次：</b>
+    <ul>{% for b in bad %}<li>第 {{ b.at }} 行：{{ b.why }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <details class="custom-award"{{ ' open' if bad or not f.gifts }}>
+    <summary class="fin-fold">{{ '再貼一次清單' if f.gifts else '貼上清單' }}</summary>
+    <form method="post" action="/admin/finale/list">
+      <p class="muted small">直接從試算表複製：編號、價格、標籤。{{ '同編號的會更新，新的會加上去。' if f.gifts }}</p>
+      <textarea name="text" rows="{{ [bad|length + 1, 7]|max }}" placeholder="1　1000　專注力訓練、視覺留白" aria-label="禮物清單" required>{% for b in bad %}{{ b.line }}
+{% endfor %}</textarea>
+      <button type="submit" class="{{ '' if f.gifts and not bad else 'primary big-draw' }}">收下清單</button>
+    </form>
+  </details>
+  {% macro fields(g=none) %}
+    <div class="two">
+      <label class="field">價格<input name="price" type="number" min="0" max="9999999" inputmode="numeric" value="{{ g.price if g }}" required></label>
+      <label class="field">標籤（用、分開）<input name="tags" value="{{ g.tags|join('、') if g }}"></label>
+    </div>
+  {% endmacro %}
+  <ul class="fin-list">
+    {% for g in f.gifts %}
+    <li><details>
+      <summary><b>{{ g.no }} 號</b><span>{{ tags(g) }}</span><em>{{ price(g) }}</em><u>修改</u></summary>
+      <form method="post" action="/admin/finale/gift">
+        <input type="hidden" name="no" value="{{ g.no }}">{{ fields(g) }}
+        <button type="submit" class="primary">存好</button>
+        {% if not g.taker %}<button type="submit" formaction="/admin/finale/gift/delete" formnovalidate class="danger" data-sure="再按一次，刪掉">刪掉</button>{% endif %}
+      </form>
+    </details></li>
+    {% endfor %}
+    <li><details>
+      <summary><u>＋ 加一份</u></summary>
+      <form method="post" action="/admin/finale/gift">
+        <label class="field">編號<input name="no" type="number" min="1" max="99" value="{{ (f.gifts[-1].no if f.gifts else 0) + 1 }}" required></label>{{ fields() }}
+        <button type="submit" class="primary">加上去</button>
+      </form>
+    </details></li>
+  </ul>
+  </{{ 'details' if fold else 'div' }}>
+</section>
+{% endmacro %}
+
+{% if f.stage == 'pick' %}
+{% set todo = f.now|rejectattr('gift')|list %}{% set mine = f.now|map(attribute='id')|list %}
+{% set next = f.groups[f.turn + 1] if f.turn + 1 < f.groups|length %}
+<div class="fin-pick" id="pick">
+<section class="card">
+  <div class="fin-now">
+    <small class="fin-count">已選 <b>{{ f.ranks|selectattr('gift')|list|length }}</b>／{{ f.ranks|length }} 人</small>
+    <small>第 {{ f.now[0].rank }} 名・{{ f.now[0].total }} 點{{ '・同分，用搶的' if f.now|length > 1 }}</small>
+    <div class="fin-names">
+      {% for r in f.now %}<button type="button" data-user="{{ r.id }}" data-name="{{ r.name }}" class="{{ 'ok' if r.gift }}">{{ r.name }}<small>{{ '✓ ' ~ r.gift.no ~ ' 號' if r.gift else '還沒選' }}</small></button>{% endfor %}
+    </div>
+    {% set who = todo|map(attribute='name')|join('、') %}
+    {# 一眼看出：可以換了，還是要等誰 #}
+    <p class="fin-state{{ ' ok' if not todo or not left }}" id="hint" role="status">{{ '禮物都選完了' if not left else '都選好了，可以換下一組' if not todo and next else '全部選完了' if not todo else '先等 ' ~ who ~ ' 選好' if not f.race else '還差 ' ~ who if f.open_at else '等 ' ~ who ~ ' 拿好手機，再按開始' }}</p>
+    <div class="actions fin-next-turn">
+      {% if f.race and not f.open_at %}{{ step('race', '開始搶（倒數 3、2、1）', 'primary big-draw') }}{% endif %}
+      {% if not left %}{{ turn(f.groups|length, '看總表', 'primary big-draw') }}{% endif %}
+      {% if next %}{{ turn(f.turn + 1, '下一組：' ~ next|map(attribute='name')|join('、'), 'primary big-draw' if left and not todo else '', who ~ ' 還沒選，再按一次' if todo and left else '') }}
+      {% elif left %}{{ turn(f.turn + 1, '看總表', '' if todo else 'primary big-draw', who ~ ' 還沒選，再按一次' if todo else '') }}{% endif %}
+    </div>
+  </div>
+  <details class="fin-help" id="help"><summary class="fin-fold">手機有狀況：幫他選、收回</summary>
+  <p class="muted small">先點上面的名字，再點禮物。選錯了，點一下亮著的禮物就收回。</p>
+  <form method="post" action="/admin/finale/give" id="give" class="fin-gifts">
+    <input type="hidden" name="user_id" value="">
+    {% for g in f.gifts %}
+    {% set here = g.user_id in mine %}
+    <button type="submit" name="no" value="{{ g.no }}" class="fin-gift{{ ' on' if here }}"{% if here %} formaction="/admin/finale/take"{% elif g.taker %} disabled{% endif %}>
+      <b>{{ g.no }}</b><span class="fin-price">{{ price(g) }}</span>
+      <span>{% if here %}{{ g.taker.name }} 選了，點一下收回{% elif g.taker %}{{ g.taker.name }} 選了{% else %}{{ tags(g) }}{% endif %}</span>
+    </button>
+    {% endfor %}
+  </form>
+  </details>
+</section>
+<section class="card">
+  <h2>排隊</h2>
+  <form method="post" action="/admin/finale/turn" class="fin-queue">
+    {% for g in f.groups %}{% set g_at = loop.index0 %}
+    <button type="submit" name="at" value="{{ loop.index0 }}" class="{{ 'on' if loop.index0 == f.turn else 'past' if loop.index0 < f.turn }}"{{ ' disabled' if loop.index0 == f.turn }}>
+      <b>{{ g[0].rank }}</b><span>{% for r in g %}<i>{{ r.name }}{% if r.gift %}<small class="ok">✓ {{ r.gift.no }} 號</small>{% elif g_at <= f.turn %}<small class="no">還沒選</small>{% endif %}</i>{% endfor %}</span><em>{{ g[0].total }}</em>
+    </button>
+    {% endfor %}
+  </form>
+  <p class="muted small">點一下可以直接跳到那一組。</p>
+</section>
+</div>
+{{ gifts_card(true) }}
+
+{% elif f.stage in ('table', 'end') %}
+<section class="card">
+  <h2>{{ '大螢幕正在放總表' if f.stage == 'table' else '活動結束' }}</h2>
+  <div class="actions">
+    {% if f.stage == 'table' %}{{ step('finish', '結束，回到排行榜', 'primary big-draw') }}{{ turn(f.groups|length - 1, '回去改') }}
+    {% else %}{{ step('reopen', '大螢幕再放一次總表') }}{% endif %}
+  </div>
+  <table>
+    <thead><tr><th>誰</th><th>選了</th><th></th></tr></thead>
+    <tbody>{% for r in f.ranks %}<tr><td>{{ r.name }}</td>{% if r.gift %}<td>{{ r.gift.no }} 號　{{ tags(r.gift) }}</td><td class="num">{{ price(r.gift) }}</td>{% else %}<td class="muted">沒有選</td><td></td>{% endif %}</tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+{% else %}
+{% set ranked = f.stage == 'rank' %}
+{% if ranked %}
+<section class="card">
+  <h2>大螢幕正在公布最後得分</h2>
+  {% if f.gifts|length < board|length %}<p class="fin-miss">有 {{ board|length }} 個人，禮物只有 {{ f.gifts|length }} 份。可以先開始，中途再補。</p>{% endif %}
+  <div class="actions">
+    {% if f.gifts %}{{ step('start', '開始選禮物', 'primary big-draw') }}{% else %}<button type="button" class="primary big-draw" disabled>先貼上禮物清單</button>{% endif %}
+    {{ step('cancel', '取消結算', '', '再按一次，取消結算') }}
+  </div>
+</section>
+{% endif %}
+
+{% macro rank_card() %}
+<section class="card">
+  <h2>{{ '最後名次' if ranked else '目前名次' }}</h2>
+  {% if not ranked %}
+    {% if round %}<p class="fin-miss">「{{ round.title }}」還沒結束，先比完或作廢，才能結算。</p>
+    {% else %}<p class="muted small">結算後名次就固定，不能再開比賽、下注、玩娛樂城。{{ '同分的人排在同一組，用搶的。' if ties }}</p>{% endif %}
+    <div class="actions">
+      {% if round %}<button type="button" disabled>結算最後得分</button>
+      {% else %}{{ step('settle', '結算最後得分', 'primary big-draw' if f.gifts and not bad else '', '再按一次，名次就固定') }}{% endif %}
+    </div>
+  {% endif %}
+  <table>
+    <tbody>{% for u in board %}
+      <tr><td class="num pos-col">{{ u.rank }}</td><td>{{ u.name }}{% if u.team %} <span class="team-tag team-{{ u.team }}">{{ TEAMS[u.team] }}</span>{% endif %}{% if u.total in ties %} <small class="fin-tie">同分</small>{% endif %}</td><td class="num">{{ u.total }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+{% endmacro %}
+
+{% if f.gifts and not bad and not ranked %}{{ rank_card() }}{{ gifts_card() }}{% else %}{{ gifts_card() }}{{ rank_card() }}{% endif %}
+{% endif %}
+
+{% if f.stage in ('pick', 'table', 'end') %}
+<section class="card danger-zone">
+  <h2>全部重來</h2>
+  <p class="muted small">清掉大家選好的 {{ f.gifts|length - left|length }} 份，回到頒獎畫面。那裡可以取消結算。</p>
+  {{ step('back', '清掉重選', 'danger', '再按一次，全部清掉') }}
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include "_sure.html" %}
+<script>
+(() => {
+  const V = {{ v|tojson }}, HOME = '/admin/finale';
+  if (location.search) history.replaceState(null, '', HOME);
+  let dirty = {{ (bad|length > 0)|tojson }}, sent = false;
+  document.addEventListener('input', () => dirty = true);
+  // 代選：先點名字，再點禮物。不會自動選人，免得手滑幫別人選掉
+  const give = document.getElementById('give');
+  if (give) {
+    const names = [...document.querySelectorAll('.fin-names button')], hint = document.getElementById('hint');
+    const help = document.getElementById('help');
+    try { help.open = sessionStorage.getItem('fin-help') === '1'; } catch (e) {}          // 畫面會自己更新，打開過就留著
+    help.addEventListener('toggle', () => { try { sessionStorage.setItem('fin-help', help.open ? '1' : ''); } catch (e) {} });
+    const pick = b => { help.open = true; give.user_id.value = b.dataset.user; names.forEach(x => x.classList.toggle('on', x === b)); hint.textContent = `幫 ${b.dataset.name} 選，點一份禮物`; };
+    names.forEach(b => b.addEventListener('click', () => pick(b)));
+    give.addEventListener('submit', e => { if (!give.user_id.value && !e.submitter.classList.contains('on')) { e.preventDefault(); e.stopPropagation(); hint.textContent = '要幫誰選？先點上面的名字'; } });
+  }
+  document.addEventListener('submit', e => {
+    if (sent) return e.preventDefault();
+    sent = true;
+    setTimeout(() => sent = false, 5000);                       // 沒送到（斷線）的話，還能再按
+  });
+  setInterval(async () => {
+    try {
+      const r = await fetch(HOME + '/state', {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}});
+      if (!r.ok || r.redirected || sent) return;
+      if ((await r.json()).v !== V && !dirty) location.replace(HOME);
+    } catch (e) {}
+  }, 1000);
+})();
+</script>
+{% endblock %}

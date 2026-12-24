@@ -1,0 +1,14 @@
+{# 精簡遊戲規則：玩幾局（＋獎勵）、該做什麼、怎樣算贏。omit_how=True 時略過「該做什麼」（上方標題已經寫了）；tag 是遊戲類型；
+   key 給了就在左邊放操作示範。 #}
+{% from "_demo.html" import demo %}
+{# 一小句一塊：放不下才換行，不會從詞的中間斷開 #}
+{% macro clauses(text, sep='，') %}{% for p in text.split(sep) %}<span class="cl">{{ p }}{{ sep if not loop.last }}</span>{% endfor %}{% endmacro %}
+{% macro rule_lines(r, cls='', omit_how=False, tag='', key='') -%}
+{% set show = demo(key)|trim if key else '' %}
+{% if show %}<div class="rule-demo{{ ' ' ~ cls if cls }}">{{ show }}{% endif %}
+<div class="rule-lines{{ ' ' ~ cls if cls and not show }}">
+  {%- if r.head %}<b class="rl-head">{% if tag %}<i class="pk-tag what">{{ tag }}</i> {% endif %}{{ clauses(r.head, '· ') }}</b>{% endif -%}
+  {%- if not omit_how and r.how %}<span class="rl-how">{{ clauses(r.how) }}</span>{% endif -%}
+  {%- if r.win %}<span class="rl-win">{{ clauses(r.win) }}</span>{% endif -%}
+</div>{% if show %}</div>{% endif %}
+{%- endmacro %}

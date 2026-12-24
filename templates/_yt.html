@@ -1,0 +1,125 @@
+{# YouTube 播放器：大螢幕（聽廣告猜句子）和後台試播頁共用。
+   clipPlayer(放影片的框, 回報) → {load(片段), play('all' 整段／'best' 只播那一句), stop(), answer(答案，空的 = 還沒揭曉), rest(停著，放要猜的那一行), pause(要不要停), swap(同一支影片換字幕), time(), on}
+   片段 = pk/clips.py 的 for_screen()。字幕像 KTV 疊在畫面上，每個字從自己的秒數開始由左到右變亮；要猜的那一行是空格，揭曉後字補回去。
+   回報：ready 影片真的播得動、已經停在開頭；playing 開始出聲；ended 播完；stuck 播不動（多半是瀏覽器擋聲音）；error 播不出來＋代碼
+   廣告：load 時先靜音播，要等影片自己的時間在開頭附近往前走了，才算準備好；廣告播多久都還在 load 裡。
+   字幕變亮、蓋住的地方、驚嘆號都看影片真正播到第幾秒（paint），不另外計時，卡住、緩衝也不會跑掉。
+   播放器比框高一倍，YouTube 的標題、「更多影片」都落在框外（標題會寫出產品）；影片本身剛好填滿框。
+   剛開始播的 4 秒 YouTube 會在正中間放一個暫停鈕，關不掉：播放器做成兩倍大再縮小，那顆鈕就只剩一半大。
+   一定要用 www.youtube.com（不是 youtube-nocookie.com），Premium 的登入才帶得進來。 #}
+<script>
+window.clipPlayer = (box, tell) => {
+  const WARN = 1.8, BLINK = .2;                            // 那一句開始前幾秒閃驚嘆號、每 0.2 秒換一次顏色
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // 驚嘆號三角形：29×25 格的像素圖
+  const row = (x, y, w, c) => `<rect x="${x}" y="${y}" width="${w}" height="1" class="${c}"/>`;
+  let art = '';
+  for (let y = 0; y < 25; y++) { const o = 1 + Math.floor(y * 13 / 24); art += row(14 - o, y, 2 * o + 1, 'k'); if (y > 4 && y < 22) art += row(17 - o, y, 2 * o - 5, 'f'); }
+  for (let y = 9; y < 21; y++) if (y !== 17) art += row(13, y, 3, 'k x');
+  box.innerHTML = `<div class="clip-pic"><div class="clip-yt"><div></div></div><div class="clip-masks"></div><p class="clip-sub"></p><svg class="clip-sign" viewBox="0 0 29 25" shape-rendering="crispEdges" aria-hidden="true">${art}</svg></div>`;
+  const pic = box.firstChild, masks = pic.querySelector('.clip-masks'), sub = pic.querySelector('.clip-sub'), sign = pic.querySelector('.clip-sign');
+  let yt = null, clip = null, job = 0;                     // job：換題、停止時 +1，還在跑的舊工作就自己結束
+  let target = null, words = '', rest = true, shown = '';  // 要猜的那一行；揭曉後的答案；停著（放要猜的那一行）；現在畫面上是哪一行
+  let halt = false, still = 0;                             // 主持人按了暫停；畫面從什麼時候開始停著
+  let hold = false, blink = -1;                            // hold：正在跳回開頭，畫面可能還停在舊的地方，蓋著的先不要拿掉
+  const state = () => yt && yt.getPlayerState ? yt.getPlayerState() : -1, time = () => yt && yt.getCurrentTime ? yt.getCurrentTime() || 0 : 0;
+  const boot = first => new Promise((ok, no) => {
+    const make = () => {
+      yt = new YT.Player(pic.querySelector('.clip-yt').firstChild, {host: 'https://www.youtube.com', width: '100%', height: '100%', videoId: first.video,
+        playerVars: {autoplay: 1, mute: 1, start: Math.floor(first.from), controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin},
+        events: {onReady: () => { yt.mute(); yt.playVideo(); ok(); }, onError: e => { ++job; tell('error', e.data); }}});
+    };
+    setTimeout(no, 15000);
+    if (window.YT && YT.Player) return make();
+    window.onYouTubeIframeAPIReady = make;
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = no; document.head.append(s);
+  });
+  // 現在放哪一行：前一行唱完、快輪到了就換。要猜的那一行在驚嘆號出來時一定看得到
+  const lineAt = t => {
+    if (rest) return target;
+    let now = clip.lines[0];
+    clip.lines.forEach((l, i) => { if (i && t >= Math.max(l.start - (l.g ? WARN : .5), clip.lines[i - 1].end)) now = l; });
+    return now;
+  };
+  const draw = l => {                                      // 寬度用「幾個中文字寬」估，太長就排兩行
+    const cells = [...words].filter(c => /[\p{L}\p{N}]/u.test(c)), wide = a => a.reduce((n, [w]) => n + [...w].reduce((k, c) => k + (c.charCodeAt() > 0x2e7f ? 1 : .56), 0), 0);
+    sub.replaceChildren();
+    let k = 0, cut = l.u.findIndex(([w]) => w[0] === '（'), c = l.g ? l.u.length * 1.14 + (l.g.length - 1) * .5 : wide(l.u);
+    const two = c > 14.5, add = (p, u, cls) => { const e = document.createElement('i'); e.className = cls; e.textContent = e.dataset.c = u; e.style.setProperty('--i', k++); p.append(e); };
+    if (l.g) l.g.forEach(n => { const g = document.createElement('span'); for (; n--;) add(g, cells[k] || '', cells[k] ? 'cell back' : 'cell'); sub.append(g); });
+    else l.u.forEach(([w], i) => { if (two && i && i === cut) sub.append(document.createElement('br')); add(sub, w, ''); });
+    if (two) c = !l.g && cut > 0 ? Math.max(wide(l.u.slice(0, cut)), wide(l.u.slice(cut))) : c / 2 + 1;
+    sub.style.setProperty('--c', c); sub.classList.toggle('clip-two', two);
+  };
+  const paint = () => {
+    if (!clip) return;
+    const t = time(), s = state(), now = performance.now(), l = lineAt(t), go = target.u[0][1];
+    // 蓋的時間前後多留一點。順順地播：剛卡住那一下，時間最多會比畫面快 0.23 秒；停好了：是準的；緩衝中：不知道，多蓋 1 秒
+    if (s !== 2) still = now;
+    const [pre, post] = s === 2 && now - still > 400 ? [.06, .06] : s === 1 || s === 2 ? [.12, .25] : [1, 1];
+    // 揭曉後就不蓋了，只留墊在我們字幕下面的那一條（不然原片的字會跟我們的疊在一起）
+    [...masks.children].forEach((m, i) => { const [, y, w, h, a, b] = clip.cover[i]; m.hidden = words && !(w > 50 && y < clip.sub && y + h > clip.sub - 9) || !(t >= a - pre && t <= b + post || hold && !m.hidden); });
+    const n = me.on && !words && t < go ? Math.floor((t - go + WARN) / BLINK + .01) : -1;
+    sign.classList.toggle('on', n >= 0); sign.classList.toggle('white', n % 2 === 1);
+    if (n !== blink && n >= 0 && n % 2 === 0 && window.sfx) sfx.play('alarm');
+    blink = n;
+    const key = clip.lines.indexOf(l) + words;
+    if (key !== shown) { shown = key; draw(l); }
+    sub.querySelectorAll('i').forEach((e, i) => {
+      const p = Math.min(1, Math.max(0, (t - l.u[i][1]) / l.u[i][2]));
+      if (e.p !== p) { e.p = p; e.style.setProperty('--p', p); e.classList.toggle('on', p > 0); }
+    });
+  };
+  setInterval(paint, 15);
+  const set = c => {
+    clip = c; target = c.lines.find(l => l.g); me.on = hold = false; rest = true; shown = '';
+    pic.style.setProperty('--r', c.ratio); pic.style.setProperty('--sub', c.sub);
+    masks.innerHTML = c.cover.map(([x, y, w, h, , , turn]) => `<div style="left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; rotate: ${turn}deg"></div>`).join('');
+  };
+  const me = {
+    on: false,
+    time,
+    answer(text) { words = text; },
+    rest() { rest = true; },
+    pause(on) { if (halt !== on) { halt = on; if (me.on) on ? yt.pauseVideo() : yt.playVideo(); } },
+    swap(c) { ++job; if (yt) yt.pauseVideo(); set(c); },
+    async load(c) {
+      const id = ++job; set(c);
+      if (yt) { yt.mute(); yt.loadVideoById({videoId: c.video, startSeconds: c.from}); }
+      else { try { await boot(c); } catch (e) { yt = null; if (id === job) tell('error', '連不上 YouTube'); return; } }
+      for (let ran = 0, last = time(); ran < .4;) {         // 真的在播：開頭附近的時間連續往前走 0.4 秒
+        await wait(100); if (id !== job) return;
+        const t = time(), d = t - last; last = t;
+        ran = state() === 1 && t >= c.from - 2 && d >= 0 && d < 1 ? ran + d : 0;
+      }
+      yt.pauseVideo(); yt.seekTo(c.from, true);
+      for (let i = 0; i < 60 && !(state() === 2 && Math.abs(time() - c.from) < .3); i++) { await wait(50); if (id !== job) return; }
+      try { yt.unloadModule('captions'); } catch (e) {}      // 帳號有開自動字幕的話關掉，不然會看到答案
+      tell('ready');
+    },
+    async play(mode = 'all', a = null, b = null) {          // a、b：自己指定從第幾秒到第幾秒（後台對時間用）
+      const id = ++job, t0 = performance.now(), best = mode === 'best', last = target.u.at(-1), from = a !== null ? a : best ? Math.max(clip.from, clip.best ?? target.u[0][1] - 2) : clip.from;
+      // 不要真的播到底：YouTube 會換成放大的縮圖，可能看得到答案。它給的長度是進位過的，所以留 1 秒
+      const to = b !== null ? b : Math.min(best && clip.to > target.end + 3 ? Math.max(target.end, last[1] + last[2]) + .15 : clip.to, Math.max(target.end + .1, yt.getDuration() - 1));
+      let tries = 0, again = t0 + 1000;
+      me.on = false; hold = true;
+      yt.unMute(); yt.setVolume(100); yt.seekTo(from, true); yt.playVideo();
+      while (id === job) {
+        await wait(15); if (id !== job) return;
+        const t = time();
+        if (halt) { if (state() === 1) yt.pauseVideo(); again = performance.now(); continue; }
+        if (!me.on) {                                       // 還沒跳回開頭以前，時間是上一次播完的位置，不能算
+          if (state() === 1 && t >= from - .7 && t < from + .6) { me.on = true; rest = false; paint(); tell('playing'); }
+          else if (performance.now() > again) {             // 被瀏覽器擋住的話：點過畫面以後再叫一次就會播
+            again = performance.now() + 1000; if (state() !== 1 && state() !== 3) yt.playVideo();
+            if (++tries === 3) tell('stuck');
+          }
+        } else if (t >= to || state() === 0) { if (state() === 0) yt.seekTo(from, true); yt.pauseVideo(); me.on = false; rest = true; tell('ended'); return; }
+        else if (t > from + .3) hold = false;
+      }
+    },
+    stop() { ++job; me.on = false; rest = true; if (yt && yt.pauseVideo) yt.pauseVideo(); },
+  };
+  return me;
+};
+</script>

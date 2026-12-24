@@ -7,16 +7,19 @@ from pk.base import BaseGame, winner
 class TapGame(BaseGame):
     """連打：時間內點最多下的贏。每秒最多計 MAX_PER_SEC 下。"""
     key = "tap"
-    title = "⚡ 連打大賽"
-    description = "時間內誰點得多誰贏！"
+    title = "連打大賽"
+    tag = "手速"
+    LENGTH_FMT = "1 局 {} 秒"
+    how = "看到大按鈕，就一直狂點"
+    win = "時間到，點最多下的贏"
     order = 10
-    DURATION = 20.0
-    SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 20, "min": 5, "max": 60}
+    DURATION = 10.0
+    SETTING = {"attr": "DURATION", "label": "遊玩時間（秒）", "fmt": "{} 秒", "default": 10, "min": 5, "max": 60}
     MAX_PER_SEC = 25
     CLIENT_JS = r"""
   let tapLocal = 0;
   G.tap = {
-    label: s => s.phase === 'play' ? '⚡ 狂點！' : '準備…',
+    label: s => s.phase === 'play' ? '狂點！' : '準備…',
     panels(s) {
       const sc = {...s.score};
       if (side) sc[side] = Math.max(sc[side], tapLocal);

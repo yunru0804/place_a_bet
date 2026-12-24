@@ -1,0 +1,16 @@
+{# 要按兩次才算的按鈕：在按鈕上寫 data-sure="再按一次…" #}
+<script>
+(() => {
+  // 要按兩次的按鈕：第一次換成「再按一次…」，4 秒沒按就恢復。連點太快不算第二次
+  const GAP = 400;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-sure]');
+    if (!b) return;
+    if (b.armed) { if (performance.now() - b.armed < GAP) e.preventDefault(); return; }
+    e.preventDefault();
+    const was = b.textContent;
+    b.armed = performance.now(); b.textContent = b.dataset.sure; b.classList.add('armed');
+    setTimeout(() => { b.armed = 0; b.textContent = was; b.classList.remove('armed'); }, 4000);
+  });
+})();
+</script>

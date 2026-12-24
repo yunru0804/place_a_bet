@@ -1,0 +1,45 @@
+{# 大螢幕：GAME START 之後的遊戲介紹。三大塊：PK 活動（PK 盤、團體賽、全員賽）、娛樂城、手機的彈幕和表情。
+   後台按「介紹完了」或開第一場就換掉。需要：fighters（名單）、TEAMS、team_prize、EMOJI。
+   每個人都會上場：PK 是名單前 2 位，拔河 3 對 3，其他人在全員賽 #}
+{% from "_face.html" import shade %}{% from "_icon.html" import icon %}
+{% macro who(p, row, cls='') %}<div class="sprite {{ cls }}{{ '' if p.vars else ' shade' }}" style="{{ p.vars or shade(p.team or 'none') }}; --row: {{ row if p.vars else 0 }}"></div>{% endmacro %}
+{% set duel = fighters[:2] %}
+{% set ns = namespace(by=[]) %}
+{% for t in TEAMS|list + [none] %}{% set ns.by = ns.by + [fighters[2:]|selectattr('team', 'equalto', t)|list] %}{% endfor %}
+{% set r, rest = ns.by[1][:3], ns.by[0] + ns.by[1][3:] + ns.by[2:]|sum(start=[]) %}
+{% set l, rest = rest[:3], rest[3:] %}
+{% include "_slot_symbols.html" %}
+<section class="intro">
+  <div class="in-pk">
+    <h2>PK 活動</h2>
+    <div class="in-game"><div class="in-stage in-duel">
+        {% if duel|length > 1 %}<span>{{ who(duel[0], 'var(--fist)') }}</span><em>VS</em><span class="flip">{{ who(duel[1], 'var(--fist)') }}</span>{% endif %}</div>
+      <h3>PK 盤</h3><p>兩個人上場，其他人押誰贏</p><p class="in-win">押對拿 2 倍</p></div>
+    <div class="in-game"><div class="in-stage in-tug">
+        {% for p in l %}<span class="team-{{ p.team }}">{{ who(p, 1) }}</span>{% endfor %}{% if r %}<i></i>{% endif %}{% for p in r %}<span class="flip team-{{ p.team }}">{{ who(p, 1) }}</span>{% endfor %}</div>
+      <h3>團體賽</h3><p>兩隊對決，全隊一起用手機玩</p><p class="in-win">贏的隊每人 +{{ team_prize }}</p></div>
+    <div class="in-game"><div class="in-stage in-all">
+        {% for p in rest %}<span>{{ who(p, 8) }}</span>{% endfor %}</div>
+      <h3>全員賽</h3><p>所有人一起比，名次越前面拿越多</p><p class="in-win">第 1 名 +1500</p></div>
+  </div>
+  <div class="in-casino">
+    <div class="in-slot" aria-hidden="true">{% for n in range(3) %}<div><div style="--n: {{ n }}">{% for k in [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5] %}<svg><use href="#sym-{{ k }}"/></svg>{% endfor %}</div></div>{% endfor %}</div>
+    <div><h2>Casino 娛樂城</h2><p>拉霸、骰寶、猜大小</p><p>自己下場賺籌碼</p></div>
+  </div>
+  <div class="in-phone">
+    <div><h2>彈幕和表情</h2><p>用手機隨時送</p><p>馬上飛上大螢幕</p></div>
+    <div class="in-hand" aria-hidden="true">{% for e in EMOJI %}<b>{{ e }}</b>{% endfor %}<b class="in-type">{{ icon('chat') }}打字</b></div>
+  </div>
+</section>
+<script>
+(() => {                       // 手機輪流點表情，往上飛
+  const hand = document.querySelector('.in-hand'), keys = [...hand.querySelectorAll('b:not(.in-type)')];
+  let i = 0;
+  setInterval(() => {
+    const k = keys[(i += 3) % keys.length], e = document.createElement('i');
+    k.classList.remove('hit'); void k.offsetWidth; k.classList.add('hit');
+    e.textContent = k.textContent; e.style.left = k.offsetLeft + 'px'; e.style.top = k.offsetTop + 'px'; e.style.setProperty('--dx', (Math.random() * 8 - 4).toFixed(1) + 'vh');
+    e.onanimationend = () => e.remove(); hand.append(e);
+  }, 700);
+})();
+</script>

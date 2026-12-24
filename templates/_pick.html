@@ -1,0 +1,77 @@
+{# 輪到的人在手機上選禮物（finale.py 的 picker）。一個人：點兩下決定；同分：倒數完點到就是你的。
+   按鈕只更新、不重畫：手指按到一半換掉按鈕，那一下就不算了 #}
+<section class="pick" id="pick">
+  <div class="pick-head" role="status"><h2 id="pick-h"></h2><p id="pick-p"></p></div>
+  <div class="pick-list" id="pick-list"></div>
+</section>
+<script>
+(() => {
+  const HOME = location.pathname, URL_ = HOME + '/finale', $ = id => document.getElementById(id), box = $('pick'), list = $('pick-list');
+  const H = {cache: 'no-store', headers: {'ngrok-skip-browser-warning': '1'}}, GAP = 300;      // 連點太快不算第二次
+  let s = {{ pick|tojson }}, at = 0, raced = s.raced, sure = 0, sureAt = 0, note = '', busy = false, last = '';
+
+  const got = n => {
+    s = n;
+    // 網路慢的那次會把開搶時間算晚，留最早的
+    at = s.open_in == null ? 0 : Math.min(at || Infinity, performance.now() + s.open_in * 1000);
+    raced = s.raced;
+    if (list.children.length !== s.gifts.length || s.gifts.some((g, i) => +list.children[i].value !== g.no)) {
+      list.replaceChildren(...s.gifts.map(g => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.value = g.no; b.innerHTML = '<b></b><i></i><span></span>';
+        return b;
+      }));
+    }
+    draw();
+  };
+  const draw = () => {
+    if (window.pkLive) return;
+    const left = Math.ceil((at - performance.now()) / 1000), open = !s.race || (at && left <= 0), who = s.along.join('、');
+    const [h, p] = open ? (s.race ? ['搶！', '點到就是你的'] : raced ? ['換你選', '點到就是你的'] : ['輪到你了！', '點一個禮物，再點一次就決定'])
+      : !at ? ['準備搶', `跟 ${who} 同分，先想好要哪一個`] : [left > 3 ? '準備' : left, '倒數完就可以點'];
+    box.classList.toggle('open', !!open); box.classList.toggle('count', !open && !!at);
+    $('pick-h').textContent = h; $('pick-p').textContent = busy ? '送出中…' : note || p;
+    if (h !== last) { if (last && at) { sfx.play(open ? 'go' : 'beep'); navigator.vibrate?.(open ? 80 : 20); } last = h; }
+    s.gifts.forEach((g, i) => {
+      const b = list.children[i], [no, price, text] = b.children, mine = sure === g.no && !g.taker;
+      b.disabled = !open || !!g.taker; b.classList.toggle('gone', !!g.taker); b.classList.toggle('on', mine);
+      const set = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+      set(no, String(g.no)); set(price, '$' + g.price.toLocaleString());
+      set(text, g.taker ? `${g.taker} 選走了` : mine && busy ? '選這個！送出中…' : mine ? '再點一次，就選這個' : g.tags.map(t => '#' + t).join(' '));
+    });
+  };
+  const ask = async () => {
+    if (busy || window.pkLive) return;
+    try {
+      const r = await fetch(URL_, H);
+      if (!r.ok || busy || window.pkLive) return;
+      const n = await r.json();
+      if (n.turn) got(n); else location.replace(HOME);      // 主持人代選了，或換到別組
+    } catch (e) {}
+  };
+  list.addEventListener('click', async e => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled || busy) return;
+    const no = +b.value, now = performance.now();
+    if (!raced && sure !== no) { sure = no; sureAt = now; note = ''; sfx.play('tap'); return draw(); }
+    if (!raced && now - sureAt < GAP) return;
+    sure = no; busy = true; draw();          // 馬上說送出了，網路慢才不會以為要再點一次
+    if (raced) { sfx.play('tap'); navigator.vibrate?.(30); }
+    try {
+      const r = await fetch(URL_, {method: 'POST', headers: H.headers, body: new URLSearchParams({no})});
+      const a = await r.json();
+      if (a.ok) {
+        window.pkLive = true;          // 停在這個畫面慶祝，先不要自動重新整理
+        $('pick-h').textContent = `${no} 號是你的了！`; $('pick-p').textContent = '看大螢幕';
+        box.classList.add('done'); sfx.play('win'); navigator.vibrate?.([60, 40, 120]); fx.celebrate('big');
+        return setTimeout(() => location.replace(HOME), 2200);
+      }
+      note = a.error; sfx.play('bad');
+    } catch (err) { note = '沒送出去，再點一次'; }
+    busy = false; sure = 0; draw(); ask();
+  });
+  got(s);
+  setInterval(draw, 50);
+  setInterval(ask, 600);
+})();
+</script>
